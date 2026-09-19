@@ -138,13 +138,23 @@
     return '−' + h + 'h';
   }
 
+  function pad(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
   // "12:34:56" absolute time of day, for the tooltip header
   function fmtTime(ms) {
     var d = new Date(ms);
-    function pad(n) {
-      return n < 10 ? '0' + n : String(n);
-    }
     return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+
+  // "2026-09-19 12:34:56" in the browser's local timezone, for event rows
+  // and annotation tooltips (toISOString would render UTC)
+  function fmtDateTime(ms) {
+    var d = new Date(ms);
+    return (
+      d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + fmtTime(ms)
+    );
   }
 
   // parseQueries pulls the JSON-encoded query list off a panel article
@@ -1000,7 +1010,7 @@
         tbody.innerHTML = '';
         (body.events || []).forEach((ev) => {
           var tr = document.createElement('tr');
-          var d = new Date(ev.ts).toISOString().replace('T', ' ').slice(0, 19);
+          var d = fmtDateTime(ev.ts);
           tr.innerHTML =
             '<td class="panel__events-time">' +
             d +
@@ -1097,7 +1107,7 @@
           hot.setAttribute('height', innerH);
           hot.setAttribute('class', 'panel__annot-zone');
           var title = document.createElementNS(SVG_NS, 'title');
-          title.textContent = new Date(ev.ts).toISOString() + '\n' + (ev.render || '');
+          title.textContent = fmtDateTime(ev.ts) + '\n' + (ev.render || '');
           hot.appendChild(title);
           g.appendChild(hot);
         });
