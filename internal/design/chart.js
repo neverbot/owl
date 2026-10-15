@@ -572,15 +572,25 @@
   // panelStates[svg] = { seriesList, unit, geom..., cursorMs (or null) }
   var panelStates = new WeakMap();
 
+  // renderEmpty marks a panel whose query returned no series (e.g. a
+  // temperature panel on a VM without sensors) so it reads as "nothing
+  // to show" rather than a broken, blank chart.
+  function renderEmpty(svg, w, h) {
+    panelStates.delete(svg);
+    svg.appendChild(
+      el('text', { x: (w / 2).toFixed(1), y: (h / 2).toFixed(1), class: 'empty-label' }, 'No data'),
+    );
+  }
+
   function renderChart(svg, seriesList, unit, domain) {
     clearChildren(svg);
-    if (!seriesList.length) {
-      panelStates.delete(svg);
-      return;
-    }
     var w = svg.clientWidth || 600;
     var h = svg.clientHeight || 140;
     svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+    if (!seriesList.length) {
+      renderEmpty(svg, w, h);
+      return;
+    }
 
     var innerW = w - PAD.left - PAD.right;
     var innerH = h - PAD.top - PAD.bottom;
@@ -606,7 +616,7 @@
       }
     }
     if (!Number.isFinite(minX)) {
-      panelStates.delete(svg);
+      renderEmpty(svg, w, h);
       return;
     }
     if (
@@ -1211,10 +1221,11 @@
         if (valueEl) {
           // The headline only makes sense for single-series panels; for
           // multi-series the legend already carries the per-series
-          // breakdown so the corner readout would be redundant.
-          const multi = merged.length > 1;
-          valueEl.classList.toggle('panel__value--hidden', multi);
-          if (!multi) {
+          // breakdown so the corner readout would be redundant, and an
+          // empty panel already says "No data" inside the chart.
+          const single = merged.length === 1;
+          valueEl.classList.toggle('panel__value--hidden', !single);
+          if (single) {
             const first = merged[0];
             const lastPt = first ? first.points[first.points.length - 1] : null;
             const v = lastPt ? lastPt[1] : null;

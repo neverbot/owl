@@ -747,6 +747,15 @@ h3.page-title {
 .panel__chart .axis-label--y { text-anchor: end; dominant-baseline: middle; }
 .panel__chart .axis-label--x { dominant-baseline: alphabetic; }
 
+/* Empty state: the query succeeded but returned no series */
+.panel__chart .empty-label {
+  fill: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+
 /* Hover overlay + crosshair + per-series point */
 .panel__chart .hover-overlay { fill: transparent; cursor: crosshair; }
 .panel__chart .crosshair {
