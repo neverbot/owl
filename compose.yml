@@ -34,20 +34,19 @@ services:
       # state, not the OS's. See the readme for the full caveat.
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
-      # Docker socket: read-only is enough for the metrics collector
-      # and the label-based discovery. Granting write would let any
-      # process in the container manipulate the daemon — not what we
-      # want.
+      # Docker socket, for container metrics, label discovery and the
+      # docker_logs events driver. owl only reads from it (container
+      # list, stats, logs), but like any tool with socket access it is
+      # granted full access to the Docker API — `:ro` does not change
+      # that. Remove this line if you don't want the Docker integration.
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    # The Docker socket on Docker Desktop is owned by root:root (mode
-    # 0660). owl runs as the distroless `nonroot` user (UID 65532), so
-    # it needs the root group in its supplementary set to read the
-    # socket. On Linux production hosts the socket is typically
-    # root:docker; replace "0" with your host's docker group GID
-    # (often 999 on Debian/Ubuntu — check with `stat -c '%g'
-    # /var/run/docker.sock`).
+    # owl runs as the distroless `nonroot` user (UID 65532) and needs
+    # the socket's group to open it. Set DOCKER_GID to that group:
+    # `stat -c '%g' /var/run/docker.sock` on the host prints it (on
+    # Linux it is the `docker` group, often 999 on Debian/Ubuntu). The
+    # default 0 matches Docker Desktop, whose socket is root:root.
     group_add:
-      - "0"
+      - "${DOCKER_GID:-0}"
     command: ["--config", "/etc/owl/config.yml"]
     restart: unless-stopped
 

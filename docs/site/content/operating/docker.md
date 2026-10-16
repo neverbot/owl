@@ -14,6 +14,9 @@ related things:
   right labels is automatically added to the scrape list without
   editing `config.yml`.
 
+The same socket also backs the [`docker_logs` events
+driver](/operating/events/), which reads a container's stdout and stderr.
+
 Both features share one socket connection and can be enabled
 independently:
 
@@ -77,14 +80,26 @@ Use `_anon_bytes` for headroom alerts; use `_usage_bytes` only when
 you really want to know how much memory pressure the container is
 generating on the host (including evictable caches).
 
+## Socket access
+
+owl only reads from the daemon: the container list, per-container
+stats and container logs. Like any tool with access to the socket
+(Portainer, Beszel, Dozzle, …), that grants it full access to the
+Docker API; mounting the socket `:ro` does not restrict it. The
+integration is optional: leave the socket out of your compose file if
+you don't need it.
+
 ## Socket permissions
 
-owl runs as the distroless `nonroot` user (UID 65532). The Docker
-socket is normally owned by `root:root` on Docker Desktop and
-`root:docker` on production Linux hosts. The container needs to be
-in the socket's group to read it.
+owl runs as the distroless `nonroot` user (UID 65532), so the
+container needs the socket's group to open it. The bundled
+`compose.yml` reads it from `DOCKER_GID`. On a Linux server that is
+the `docker` group:
 
-The bundled `compose.yml` uses `group_add: ["0"]` which works on
-Docker Desktop. On a Linux server, replace `"0"` with your host's
-docker group GID — `stat -c '%g' /var/run/docker.sock` prints it
-(commonly `999` on Debian / Ubuntu).
+```sh
+DOCKER_GID=$(stat -c '%g' /var/run/docker.sock) docker compose up -d
+```
+
+(or put `DOCKER_GID=<gid>` in a `.env` file next to `compose.yml`).
+The default, `0`, matches Docker Desktop, whose socket is owned by
+`root:root`.

@@ -562,17 +562,27 @@ value from the YAML at startup — changing them needs a process
 restart. Everything else (targets, dashboards, alert rules, the alert
 webhook URL) updates live on reload.
 
-### Docker socket permission
+### Docker socket
 
-owl runs as the distroless `nonroot` user (UID 65532) and the Docker
-socket is typically owned by `root:root` on Docker Desktop and
-`root:docker` on Linux production hosts. The container needs to be a
-member of the socket's group to read it.
+owl uses the Docker socket to read the container list, per-container
+stats and logs. Like any tool with access to the socket (Portainer,
+Beszel, Dozzle, …), that grants it full access to the Docker API;
+mounting the socket `:ro` does not restrict it. The Docker integration
+is optional: leave the socket out of your compose file if you don't
+need it.
 
-The bundled `compose.yml` uses `group_add: ["0"]` which works on
-Docker Desktop. On a Linux server, replace `"0"` with your host's
-docker group GID — `stat -c '%g' /var/run/docker.sock` prints it
-(commonly `999` on Debian/Ubuntu).
+owl runs as the distroless `nonroot` user (UID 65532), so the
+container needs the socket's group to open it. The bundled
+`compose.yml` reads it from `DOCKER_GID`. On a Linux server that is
+the `docker` group:
+
+```sh
+DOCKER_GID=$(stat -c '%g' /var/run/docker.sock) docker compose up -d
+```
+
+(or put `DOCKER_GID=<gid>` in a `.env` file next to `compose.yml`).
+The default, `0`, matches Docker Desktop, whose socket is owned by
+`root:root`.
 
 ### Host metrics caveat (macOS / Windows / Docker Desktop)
 

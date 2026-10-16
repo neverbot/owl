@@ -2,13 +2,14 @@
 // to the daemon over a Unix socket using plain net/http, avoiding the
 // full Docker SDK (which would add tens of megabytes of dependencies).
 //
-// Two endpoints are exercised:
+// Three read-only endpoints are exercised:
 //
-//	GET /containers/json              — list running containers
+//	GET /containers/json                    — list running containers
 //	GET /containers/{id}/stats?stream=false — one snapshot of stats
+//	GET /containers/{name}/logs?follow=false — recent stdout/stderr
 //
-// That's enough surface to feed both the container metrics collector
-// and the label-based scrape discovery.
+// That's enough surface to feed the container metrics collector, the
+// label-based scrape discovery and the docker_logs events driver.
 package docker
 
 import (
