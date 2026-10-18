@@ -18,6 +18,9 @@ func TestParseMountinfo(t *testing.T) {
 	if es[0].MajorMinor != "8:1" || es[0].Mountpoint != "/" || es[0].FSType != "ext4" || es[0].Source != "/dev/sda1" {
 		t.Errorf("entry 0 = %+v", es[0])
 	}
+	if es[0].Options != "rw,relatime" {
+		t.Errorf("options = %q", es[0].Options)
+	}
 	if es[3].Mountpoint != "/srv/my disk" {
 		t.Errorf("octal escape not decoded: %q", es[3].Mountpoint)
 	}
@@ -58,5 +61,21 @@ func TestFindMountpointLastWins(t *testing.T) {
 	e, ok := findMountpoint(es, "/")
 	if !ok || e.FSType != "overlay" {
 		t.Errorf("got %+v, %v; want stacked overlay", e, ok)
+	}
+}
+
+func TestUnescapeMount(t *testing.T) {
+	for in, want := range map[string]string{
+		`/a\040b`: "/a b",
+		`a\040`:   "a ", // escape at the very end
+		`a\134b`:  `a\b`,
+		`a\`:      `a\`,     // trailing backslash
+		`a\9xxb`:  `a\9xxb`, // invalid octal digits
+		`a\04`:    `a\04`,   // truncated escape
+		"plain":   "plain",
+	} {
+		if got := unescapeMount(in); got != want {
+			t.Errorf("unescapeMount(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

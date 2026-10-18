@@ -2,6 +2,9 @@ package host
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"sort"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -112,8 +115,8 @@ func TestFilesystemsMetricSet(t *testing.T) {
 			t.Errorf("missing %s", m)
 		}
 	}
-	if got["node_filesystem_readonly"] != 1 {
-		t.Errorf("readonly = %v, want 1", got["node_filesystem_readonly"])
+	if got["node_filesystem_readonly"] != 0 {
+		t.Errorf("readonly = %v, want 0 (mount is rw; statfs flag ignored when resolved)", got["node_filesystem_readonly"])
 	}
 }
 
@@ -157,9 +160,144 @@ func TestFilesystemsHungStatfsTimesOutAndIsNotRestarted(t *testing.T) {
 		t.Errorf("statfs calls = %d, want 1 while stuck", n)
 	}
 	close(release)
-	time.Sleep(20 * time.Millisecond)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		f.mu.Lock()
+		n := len(f.stuck)
+		f.mu.Unlock()
+		if n == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("stuck set never cleared after release")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	f.Collect(3000)
 	if n := count(); n != 2 {
 		t.Errorf("statfs calls = %d, want 2 after release", n)
+	}
+}
+
+func sizeNames(samples []storage.Sample) []string {
+	var out []string
+	for _, s := range samples {
+		if s.Metric == "node_filesystem_size_bytes" {
+			out = append(out, s.Labels["mountpoint"]+"|"+s.Labels["name"])
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestFilesystemsHungDevOfTimesOut(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	f := newTestFilesystems(okStatfs, nil, nil)
+	f.opt.DevOf = func(string) (string, error) { <-release; return "", nil }
+	start := time.Now()
+	if got := f.Collect(1000); len(got) != 0 {
+		t.Errorf("hung DevOf should yield no samples, got %d", len(got))
+	}
+	if time.Since(start) > time.Second {
+		t.Error("Collect did not honour the timeout for DevOf")
+	}
+}
+
+func TestFilesystemsReadonlyFromMountOptions(t *testing.T) {
+	ro := func(string) (fsStats, error) { return fsStats{Size: 1, ReadOnly: true}, nil }
+	rw := func(string) (fsStats, error) { return fsStats{Size: 1}, nil }
+	value := func(f *Filesystems, mp string) float64 {
+		return byMountpoint(f.Collect(1), "node_filesystem_readonly")[mp].Value
+	}
+
+	// Resolved + rw mount, container sees :ro bind -> 0.
+	f := newTestFilesystems(ro, map[string]string{"/host/fs/disk1": "8:17"}, []string{"disk1"})
+	if v := value(f, "/srv/disk1"); v != 0 {
+		t.Errorf("rw host mount reported readonly=%v", v)
+	}
+	// Resolved + ro mount, statfs says rw -> 1.
+	f = newTestFilesystems(rw, map[string]string{"/host/fs/disk1": "8:17"}, []string{"disk1"})
+	f.opt.HostProc = fstest.MapFS{"1/mountinfo": {Data: []byte(
+		"22 1 8:1 / / rw - ext4 /dev/sda1 rw\n23 22 8:17 / /srv/disk1 ro,relatime - ext4 /dev/sdb1 rw\n")}}
+	if v := value(f, "/srv/disk1"); v != 1 {
+		t.Errorf("ro host mount reported readonly=%v", v)
+	}
+	// Unresolved -> statfs flag.
+	f = newTestFilesystems(ro, nil, []string{"ghost"})
+	if v := value(f, "/host/fs/ghost"); v != 1 {
+		t.Errorf("unresolved fallback should use statfs flag, got %v", v)
+	}
+}
+
+func TestFilesystemsDedupKeyIsDeviceWhenUnresolved(t *testing.T) {
+	f := newTestFilesystems(okStatfs, map[string]string{"/host/fs/a": "9:9", "/host/fs/b": "9:9"}, []string{"b", "a"})
+	got := sizeNames(f.Collect(1))
+	n := 0
+	for _, g := range got {
+		if g == "/host/fs/a|a" {
+			n++
+		}
+		if g == "/host/fs/b|b" {
+			t.Error("b should be deduped against a (same device 9:9)")
+		}
+	}
+	if n != 1 {
+		t.Errorf("a missing: %v", got)
+	}
+}
+
+func TestFilesystemsLexicalDedupKeepsFirstName(t *testing.T) {
+	f := newTestFilesystems(okStatfs, map[string]string{"/host/fs/a": "8:17", "/host/fs/b": "8:17"}, []string{"b", "a"})
+	got := byMountpoint(f.Collect(1), "node_filesystem_size_bytes")
+	if s, ok := got["/srv/disk1"]; !ok || s.Labels["name"] != "a" {
+		t.Errorf("want one /srv/disk1 sample named a, got %v", got)
+	}
+}
+
+func TestFilesystemsOverlayRootFallsBackToDevice(t *testing.T) {
+	f := newTestFilesystems(okStatfs, map[string]string{"/": "8:17"}, nil)
+	f.opt.HostProc = fstest.MapFS{"1/mountinfo": {Data: []byte(
+		"23 22 8:17 / /srv/disk1 rw - ext4 /dev/sdb1 rw\n")}}
+	s, ok := byMountpoint(f.Collect(1), "node_filesystem_size_bytes")["/srv/disk1"]
+	if !ok || s.Labels["device"] != "/dev/sdb1" {
+		t.Errorf("root should resolve via device when upperdir misses, got %v", s)
+	}
+}
+
+func TestFilesystemsListErrorStillEmitsRoot(t *testing.T) {
+	f := newTestFilesystems(okStatfs, nil, nil)
+	f.opt.ListDir = func(string) ([]string, error) { return nil, errors.New("boom") }
+	if _, ok := byMountpoint(f.Collect(1), "node_filesystem_size_bytes")["/"]; !ok {
+		t.Error("root sample missing after list error")
+	}
+}
+
+func TestFilesystemsTargetsAreStattedConcurrently(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	f := newTestFilesystems(func(string) (fsStats, error) { <-release; return fsStats{}, nil },
+		nil, []string{"a", "b", "c", "d"})
+	f.opt.Timeout = 100 * time.Millisecond
+	start := time.Now()
+	f.Collect(1)
+	if d := time.Since(start); d > 300*time.Millisecond {
+		t.Errorf("Collect took %v for 5 hung targets; probes must run concurrently", d)
+	}
+}
+
+func TestListSubdirsSkipsHiddenAndFiles(t *testing.T) {
+	d := t.TempDir()
+	for _, n := range []string{"disk1", ".Trash"} {
+		if err := os.Mkdir(filepath.Join(d, n), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(d, "file"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := listSubdirs(d)
+	if err != nil || len(got) != 1 || got[0] != "disk1" {
+		t.Errorf("listSubdirs = %v, %v; want [disk1]", got, err)
 	}
 }

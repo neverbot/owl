@@ -4,6 +4,7 @@ package host
 
 import "errors"
 
+// errStatfsUnsupported is returned by the non-Linux statfs stubs.
 var errStatfsUnsupported = errors.New("statfs: only supported on Linux")
 
 // sysStatfs is unsupported outside Linux.

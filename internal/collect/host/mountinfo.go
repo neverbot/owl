@@ -11,9 +11,11 @@ type mountEntry struct {
 	MajorMinor string
 	Root       string
 	Mountpoint string
-	FSType     string
-	Source     string
-	SuperOpts  map[string]string
+	// Options are the per-mount options (field 6), e.g. "ro,relatime".
+	Options   string
+	FSType    string
+	Source    string
+	SuperOpts map[string]string
 }
 
 // readMountinfo reads and parses name from fsys. A nil fsys or an
@@ -49,6 +51,7 @@ func parseMountinfo(data string) []mountEntry {
 			MajorMinor: fields[2],
 			Root:       unescapeMount(fields[3]),
 			Mountpoint: unescapeMount(fields[4]),
+			Options:    fields[5],
 			FSType:     fields[sep+1],
 			Source:     unescapeMount(fields[sep+2]),
 			SuperOpts:  map[string]string{},
@@ -72,7 +75,7 @@ func unescapeMount(s string) string {
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+3 < len(s) {
+		if s[i] == '\\' && i+4 <= len(s) {
 			if v, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
 				b.WriteByte(byte(v))
 				i += 3
@@ -145,4 +148,14 @@ func findMountpoint(entries []mountEntry, mp string) (mountEntry, bool) {
 		}
 	}
 	return best, found
+}
+
+// readOnly reports whether the mount options include "ro".
+func (e mountEntry) readOnly() bool {
+	for _, o := range strings.Split(e.Options, ",") {
+		if o == "ro" {
+			return true
+		}
+	}
+	return false
 }
