@@ -62,6 +62,8 @@
         return n.toFixed(2);
       case 'percent':
         return (n * 100).toFixed(1) + ' %';
+      case 'celsius':
+        return n.toFixed(1) + ' °C';
     }
     if (abs >= 1e9) return (n / 1e9).toFixed(2) + 'G';
     if (abs >= 1e6) return (n / 1e6).toFixed(2) + 'M';
@@ -95,6 +97,8 @@
         return n.toFixed(prec);
       case 'percent':
         return (n * 100).toFixed(prec) + '%';
+      case 'celsius':
+        return n.toFixed(prec) + '°';
       case 'cores':
       case 'load':
         return n.toFixed(Math.max(prec, 2));
