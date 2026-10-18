@@ -151,15 +151,22 @@ func (f *Filesystems) Collect(now int64) []storage.Sample {
 func (f *Filesystems) labels(p, name string, r probeResult, host, self []mountEntry) (lbl map[string]string, key string, ro, resolved bool) {
 	var e mountEntry
 	ok := false
+	overlayRoot := false
 	if p == "/" {
 		if se, found := findMountpoint(self, "/"); found && se.FSType == "overlay" {
+			overlayRoot = true
 			if up := se.SuperOpts["upperdir"]; up != "" {
 				e, ok = findByPath(host, up)
 			}
 		}
 	}
-	if !ok && r.devErr == nil {
+	// An overlay root's own device matches the container's "merged"
+	// mount, which changes on every recreate: never resolve it by device.
+	if !ok && !overlayRoot && r.devErr == nil {
 		e, ok = findByDev(host, r.dev)
+	}
+	if ok && e.FSType == "overlay" {
+		ok = false
 	}
 
 	lbl = map[string]string{"job": "host"}

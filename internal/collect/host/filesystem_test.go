@@ -255,13 +255,49 @@ func TestFilesystemsLexicalDedupKeepsFirstName(t *testing.T) {
 	}
 }
 
-func TestFilesystemsOverlayRootFallsBackToDevice(t *testing.T) {
-	f := newTestFilesystems(okStatfs, map[string]string{"/": "8:17"}, nil)
+func TestFilesystemsOverlayRootNeverLabelledByMergedMount(t *testing.T) {
+	f := newTestFilesystems(okStatfs, map[string]string{"/": "0:50"}, nil)
 	f.opt.HostProc = fstest.MapFS{"1/mountinfo": {Data: []byte(
-		"23 22 8:17 / /srv/disk1 rw - ext4 /dev/sdb1 rw\n")}}
-	s, ok := byMountpoint(f.Collect(1), "node_filesystem_size_bytes")["/srv/disk1"]
-	if !ok || s.Labels["device"] != "/dev/sdb1" {
-		t.Errorf("root should resolve via device when upperdir misses, got %v", s)
+		"23 22 8:17 / /srv/disk1 rw - ext4 /dev/sdb1 rw\n" +
+			"26 22 0:50 / /var/lib/docker/overlay2/abc/merged rw - overlay overlay rw\n")}}
+	s, ok := byMountpoint(f.Collect(1), "node_filesystem_size_bytes")["/"]
+	if !ok || s.Labels["fstype"] != "overlay" {
+		t.Errorf("overlay root must keep mountpoint / with self labels, got %v", s.Labels)
+	}
+}
+
+func TestFilesystemsRejectsOverlayDeviceMatch(t *testing.T) {
+	f := newTestFilesystems(okStatfs, map[string]string{"/host/fs/x": "0:50"}, []string{"x"})
+	f.opt.HostProc = fstest.MapFS{"1/mountinfo": {Data: []byte(
+		"1 0 8:1 / / rw - ext4 /dev/sda1 rw\n26 1 0:50 / /var/lib/docker/overlay2/abc/merged rw - overlay overlay rw\n")}}
+	if _, ok := byMountpoint(f.Collect(1), "node_filesystem_size_bytes")["/var/lib/docker/overlay2/abc/merged"]; ok {
+		t.Error("overlay mount must not be used as a label")
+	}
+}
+
+func TestListSubdirsMissingDir(t *testing.T) {
+	got, err := listSubdirs(filepath.Join(t.TempDir(), "nope"))
+	if got != nil || err != nil {
+		t.Errorf("listSubdirs(missing) = %v, %v; want nil, nil", got, err)
+	}
+}
+
+func TestFilesystemsTimedOutStateTransitions(t *testing.T) {
+	release := make(chan struct{})
+	f := newTestFilesystems(func(string) (fsStats, error) { <-release; return fsStats{Size: 1}, nil }, nil, nil)
+	timedOut := func() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.timedOut) }
+	f.Collect(1)
+	f.Collect(2)
+	if n := timedOut(); n != 1 {
+		t.Errorf("timedOut entries = %d, want 1", n)
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for timedOut() != 0 || func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.stuck) != 0 }() {
+		if time.Now().After(deadline) {
+			t.Fatal("timedOut/stuck not cleared after recovery")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
