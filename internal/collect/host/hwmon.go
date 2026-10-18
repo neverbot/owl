@@ -51,8 +51,16 @@ func ParseHwmon(sys fs.FS, now int64) ([]storage.Sample, error) {
 				if seen[sensor] {
 					continue
 				}
-				seen[sensor] = true
+				// First wins: dir/ takes precedence over dir/device/. This is
+				// deliberate and differs from node_exporter (device/ wins
+				// there); duplicates are rare in practice. A sensor is marked
+				// seen only once it emitted, so an unreadable dir/ copy falls
+				// through to the device/ one.
+				before := len(out)
 				out = appendSensor(out, sys, sub, sensor, chip, chipName, now)
+				if len(out) > before {
+					seen[sensor] = true
+				}
 			}
 		}
 	}

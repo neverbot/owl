@@ -127,7 +127,7 @@ func TestParseHwmonLegacyDeviceDir(t *testing.T) {
 		t.Fatalf("samples = %d (%v), want 2", len(got), got)
 	}
 	for _, s := range got {
-		if s.Labels["chip_name"] != "legacychip" || s.Labels["label"] != "Board" {
+		if s.Labels["chip"] != "platform_legacy" || s.Labels["chip_name"] != "legacychip" || s.Labels["label"] != "Board" {
 			t.Errorf("labels = %v", s.Labels)
 		}
 	}
@@ -214,5 +214,44 @@ func TestEvalSymlinksLoop(t *testing.T) {
 func TestCleanChipTrimsUnderscores(t *testing.T) {
 	if got := cleanChip(" /Foo Bar/ "); got != "foo_bar" {
 		t.Errorf("cleanChip = %q, want foo_bar", got)
+	}
+}
+
+func TestParseHwmonDirWinsOverDevice(t *testing.T) {
+	sys := fstest.MapFS{
+		"class/hwmon/hwmon0/name":               file("x\n"),
+		"class/hwmon/hwmon0/temp1_input":        file("10000\n"),
+		"class/hwmon/hwmon0/device/temp1_input": file("20000\n"),
+	}
+	got, err := ParseHwmon(sys, 1)
+	if err != nil || len(got) != 1 || got[0].Value != 10 {
+		t.Fatalf("got %v, %v; want one sample of 10", got, err)
+	}
+}
+
+func TestParseHwmonUnreadableDirFallsBackToDevice(t *testing.T) {
+	sys := fstest.MapFS{
+		"class/hwmon/hwmon0/name":               file("x\n"),
+		"class/hwmon/hwmon0/temp1_input":        file("garbage\n"),
+		"class/hwmon/hwmon0/device/temp1_input": file("20000\n"),
+	}
+	got, err := ParseHwmon(sys, 1)
+	if err != nil || len(got) != 1 || got[0].Value != 20 {
+		t.Fatalf("got %v, %v; want one sample of 20", got, err)
+	}
+}
+
+func TestParseHwmonRootEscapingLinkIsSkipped(t *testing.T) {
+	sys := fstest.MapFS{
+		"class/hwmon/hwmon0/name":        file("x\n"),
+		"class/hwmon/hwmon0/temp1_input": file("1000\n"),
+		"class/hwmon/hwmon0/device":      link("../../../../y"),
+	}
+	got, err := ParseHwmon(sys, 1)
+	if err != nil || len(got) != 1 || got[0].Labels["chip"] != "x" {
+		t.Fatalf("got %v, %v; want chip fallback to name", got, err)
+	}
+	if _, err := evalSymlinks(sys, "class/hwmon/hwmon0/device"); err == nil {
+		t.Error("root-escaping link must return an error")
 	}
 }
