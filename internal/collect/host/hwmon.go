@@ -29,51 +29,74 @@ func ParseHwmon(sys fs.FS, now int64) ([]storage.Sample, error) {
 	for _, d := range entries {
 		dir := "class/hwmon/" + d.Name()
 		chipName := readTrim(sys, dir+"/name")
-		chip := hwmonChip(sys, dir, chipName)
-		files, err := fs.ReadDir(sys, dir)
-		if err != nil {
-			continue
+		if chipName == "" {
+			// Legacy drivers keep name under the device directory.
+			chipName = readTrim(sys, dir+"/device/name")
 		}
-		for _, fe := range files {
-			n := fe.Name()
-			if !strings.HasSuffix(n, "_input") {
+		chip := hwmonChip(sys, dir, chipName)
+		seen := map[string]bool{}
+		// Legacy drivers expose their sensors under dir/device, as
+		// node_exporter's hwmonUpdate also reads.
+		for _, sub := range []string{dir, dir + "/device"} {
+			files, err := fs.ReadDir(sys, sub)
+			if err != nil {
 				continue
 			}
-			sensor := strings.TrimSuffix(n, "_input")
-			lbl := func() map[string]string {
-				l := map[string]string{"job": "host", "chip": chip, "sensor": sensor, "label": sensor}
-				if chipName != "" {
-					l["chip_name"] = chipName
-				}
-				if label := readTrim(sys, dir+"/"+sensor+"_label"); label != "" {
-					l["label"] = label
-				}
-				return l
-			}
-			switch {
-			case strings.HasPrefix(sensor, "temp"):
-				v, ok := readScaled(sys, dir+"/"+n, 1000)
-				if !ok {
+			for _, fe := range files {
+				n := fe.Name()
+				if !strings.HasSuffix(n, "_input") {
 					continue
 				}
-				l := lbl()
-				out = append(out, storage.Sample{Metric: "node_hwmon_temp_celsius", Labels: l, TS: now, Value: v})
-				if mx, ok := readScaled(sys, dir+"/"+sensor+"_max", 1000); ok {
-					out = append(out, storage.Sample{Metric: "node_hwmon_temp_max_celsius", Labels: l, TS: now, Value: mx})
-				}
-				if cr, ok := readScaled(sys, dir+"/"+sensor+"_crit", 1000); ok {
-					out = append(out, storage.Sample{Metric: "node_hwmon_temp_crit_celsius", Labels: l, TS: now, Value: cr})
-				}
-			case strings.HasPrefix(sensor, "fan"):
-				v, ok := readScaled(sys, dir+"/"+n, 1)
-				if !ok {
+				sensor := strings.TrimSuffix(n, "_input")
+				if seen[sensor] {
 					continue
 				}
-				out = append(out, storage.Sample{Metric: "node_hwmon_fan_rpm", Labels: lbl(), TS: now, Value: v})
+				seen[sensor] = true
+				out = appendSensor(out, sys, sub, sensor, chip, chipName, now)
 			}
 		}
 	}
 	return out, nil
+}
+
+// appendSensor reads one sensor (temp or fan) from dir, resolving its
+// label, max and crit files from that same directory, and appends the
+// resulting samples to out. Other sensor kinds are ignored.
+func appendSensor(out []storage.Sample, sys fs.FS, dir, sensor, chip, chipName string, now int64) []storage.Sample {
+	switch {
+	case strings.HasPrefix(sensor, "temp"):
+		v, ok := readScaled(sys, dir+"/"+sensor+"_input", 1000)
+		if !ok {
+			return out
+		}
+		out = append(out, storage.Sample{Metric: "node_hwmon_temp_celsius", Labels: sensorLabels(sys, dir, sensor, chip, chipName), TS: now, Value: v})
+		if mx, ok := readScaled(sys, dir+"/"+sensor+"_max", 1000); ok {
+			out = append(out, storage.Sample{Metric: "node_hwmon_temp_max_celsius", Labels: sensorLabels(sys, dir, sensor, chip, chipName), TS: now, Value: mx})
+		}
+		if cr, ok := readScaled(sys, dir+"/"+sensor+"_crit", 1000); ok {
+			out = append(out, storage.Sample{Metric: "node_hwmon_temp_crit_celsius", Labels: sensorLabels(sys, dir, sensor, chip, chipName), TS: now, Value: cr})
+		}
+	case strings.HasPrefix(sensor, "fan"):
+		v, ok := readScaled(sys, dir+"/"+sensor+"_input", 1)
+		if !ok {
+			return out
+		}
+		out = append(out, storage.Sample{Metric: "node_hwmon_fan_rpm", Labels: sensorLabels(sys, dir, sensor, chip, chipName), TS: now, Value: v})
+	}
+	return out
+}
+
+// sensorLabels builds a fresh label map for one sensor sample. The label
+// falls back to the sensor name when there is no <sensor>_label file.
+func sensorLabels(sys fs.FS, dir, sensor, chip, chipName string) map[string]string {
+	l := map[string]string{"job": "host", "chip": chip, "sensor": sensor, "label": sensor}
+	if chipName != "" {
+		l["chip_name"] = chipName
+	}
+	if label := readTrim(sys, dir+"/"+sensor+"_label"); label != "" {
+		l["label"] = label
+	}
+	return l
 }
 
 // ParseThermal emits node_thermal_zone_temp{zone,type} in °C from
@@ -130,11 +153,14 @@ func hwmonChip(sys fs.FS, dir, chipName string) string {
 	return cleanChip(path.Base(dir))
 }
 
-// cleanChip lowercases s and replaces characters invalid in a chip label
-// with underscores.
+// cleanChip mirrors node_exporter's cleanMetricName: lowercase, invalid
+// characters become underscores, leading/trailing underscores are trimmed.
 func cleanChip(s string) string {
-	return invalidChipRe.ReplaceAllString(strings.ToLower(strings.TrimSpace(s)), "_")
+	return strings.Trim(invalidChipRe.ReplaceAllLiteralString(strings.ToLower(s), "_"), "_")
 }
+
+// maxSymlinkHops bounds symlink resolution, like Linux MAXSYMLINKS.
+const maxSymlinkHops = 40
 
 // evalSymlinks resolves every symlink in name within fsys (sysfs uses
 // relative links), returning the real fs.FS path.
@@ -153,13 +179,15 @@ func evalSymlinks(fsys fs.FS, name string) (string, error) {
 			cur = next
 			continue
 		}
-		if hops++; hops > 40 {
+		if hops++; hops > maxSymlinkHops {
 			return "", errors.New("too many symlinks")
 		}
 		target, err := fs.ReadLink(fsys, next)
 		if err != nil {
 			return "", err
 		}
+		// Real sysfs uses relative links; an absolute target is re-rooted at
+		// the start of fsys rather than the host root.
 		resolved := path.Join(cur, target)
 		if strings.HasPrefix(target, "/") {
 			resolved = path.Clean(strings.TrimPrefix(target, "/"))

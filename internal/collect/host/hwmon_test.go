@@ -46,6 +46,9 @@ func TestParseHwmonTemperatures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(got) != 5 {
+		t.Errorf("samples = %d, want 5", len(got))
+	}
 	find := func(metric, chip, sensor string) (float64, map[string]string, bool) {
 		for _, s := range got {
 			if s.Metric == metric && s.Labels["chip"] == chip && s.Labels["sensor"] == sensor {
@@ -103,5 +106,113 @@ func TestParseThermalMissingDirIsSilent(t *testing.T) {
 	got, err := ParseThermal(fstest.MapFS{}, 1000)
 	if err != nil || len(got) != 0 {
 		t.Errorf("got %v, %v", got, err)
+	}
+}
+
+func TestParseHwmonLegacyDeviceDir(t *testing.T) {
+	sys := fstest.MapFS{
+		"class/hwmon/hwmon0":                          link("../../devices/platform/legacy/hwmon/hwmon0"),
+		"devices/platform/legacy/hwmon/hwmon0":        &fstest.MapFile{Mode: fs.ModeDir},
+		"devices/platform/legacy/hwmon/hwmon0/device": link("../../../legacy"),
+		"devices/platform/legacy/name":                file("legacychip\n"),
+		"devices/platform/legacy/temp1_input":         file("30000\n"),
+		"devices/platform/legacy/temp1_label":         file("Board\n"),
+		"devices/platform/legacy/temp1_max":           file("80000\n"),
+	}
+	got, err := ParseHwmon(sys, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("samples = %d (%v), want 2", len(got), got)
+	}
+	for _, s := range got {
+		if s.Labels["chip_name"] != "legacychip" || s.Labels["label"] != "Board" {
+			t.Errorf("labels = %v", s.Labels)
+		}
+	}
+}
+
+func TestParseHwmonFallsBackToDirName(t *testing.T) {
+	sys := fstest.MapFS{
+		"class/hwmon/hwmon7/temp1_input": file("1000\n"),
+	}
+	got, err := ParseHwmon(sys, 1)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if got[0].Labels["chip"] != "hwmon7" {
+		t.Errorf("chip = %q, want hwmon7", got[0].Labels["chip"])
+	}
+	if _, ok := got[0].Labels["chip_name"]; ok {
+		t.Error("chip_name must be absent without a name file")
+	}
+}
+
+func TestParseHwmonOptionalFilesAbsent(t *testing.T) {
+	sys := fstest.MapFS{
+		"class/hwmon/hwmon0/name":        file("x\n"),
+		"class/hwmon/hwmon0/temp1_input": file("-5000\n"),
+		"class/hwmon/hwmon0/temp3_label": file("orphan\n"),
+		"class/hwmon/hwmon0/fan1_input":  file("0\n"),
+	}
+	got, err := ParseHwmon(sys, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("samples = %d (%v), want 2 (temp1 + fan1)", len(got), got)
+	}
+	for _, s := range got {
+		switch s.Metric {
+		case "node_hwmon_temp_celsius":
+			if s.Value != -5 {
+				t.Errorf("negative temp = %v, want -5", s.Value)
+			}
+		case "node_hwmon_fan_rpm":
+			if s.Value != 0 {
+				t.Errorf("fan = %v, want 0", s.Value)
+			}
+		default:
+			t.Errorf("unexpected metric %s", s.Metric)
+		}
+	}
+}
+
+func TestParseHwmonSamplesDoNotShareLabels(t *testing.T) {
+	got, err := ParseHwmon(makeSys(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a, b map[string]string
+	for _, s := range got {
+		switch s.Metric {
+		case "node_hwmon_temp_celsius":
+			if s.Labels["sensor"] == "temp1" && s.Labels["chip_name"] == "k10temp" {
+				a = s.Labels
+			}
+		case "node_hwmon_temp_max_celsius":
+			b = s.Labels
+		}
+	}
+	if a == nil || b == nil {
+		t.Fatal("missing samples")
+	}
+	a["x"] = "y"
+	if _, ok := b["x"]; ok {
+		t.Error("samples share one label map")
+	}
+}
+
+func TestEvalSymlinksLoop(t *testing.T) {
+	sys := fstest.MapFS{"a": link("b"), "b": link("a")}
+	if _, err := evalSymlinks(sys, "a"); err == nil {
+		t.Error("symlink loop must return an error")
+	}
+}
+
+func TestCleanChipTrimsUnderscores(t *testing.T) {
+	if got := cleanChip(" /Foo Bar/ "); got != "foo_bar" {
+		t.Errorf("cleanChip = %q, want foo_bar", got)
 	}
 }
