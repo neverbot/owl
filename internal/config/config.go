@@ -101,15 +101,16 @@ type DockerDiscoveryConfig struct {
 }
 
 // HostConfig controls the optional Linux host collector that reads
-// /proc and /sys. When running owl in a container, these typically
+// /proc and /sys and measures filesystem space. When running owl in a container, these typically
 // point at bind-mounts (/host/proc, /host/sys). Disabled by default
 // so deployments where neither path is present do not log noisy
-// errors on every tick.
+// errors on every tick. The host.* settings need a restart to change.
 type HostConfig struct {
-	Enabled  bool          `yaml:"enabled"            doc:"Enable the Linux host collector; requires /proc and /sys to be readable."`
-	ProcPath string        `yaml:"proc_path"          doc:"Path to the procfs root, typically /proc or /host/proc inside a container."`
-	SysPath  string        `yaml:"sys_path"           doc:"Path to the sysfs root, typically /sys or /host/sys inside a container."`
-	Interval time.Duration `yaml:"interval,omitempty" doc:"How often the host collector samples; 0 uses the built-in default."`
+	Enabled         bool          `yaml:"enabled"            doc:"Enable the Linux host collector; requires /proc and /sys to be readable."`
+	ProcPath        string        `yaml:"proc_path"          doc:"Path to the procfs root, typically /proc or /host/proc inside a container."`
+	SysPath         string        `yaml:"sys_path"           doc:"Path to the sysfs root, typically /sys or /host/sys inside a container."`
+	FilesystemsPath string        `yaml:"filesystems_path" doc:"Directory holding one bind-mounted empty folder per extra disk to measure (e.g. /host/fs/disk1). The disk holding owl's own / is always measured."`
+	Interval        time.Duration `yaml:"interval,omitempty" doc:"How often the host collector samples; 0 uses the built-in default."`
 }
 
 // DashboardsConfig points at the directory containing dashboard JSON

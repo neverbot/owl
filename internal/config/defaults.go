@@ -36,10 +36,11 @@ func Default() Config {
 			},
 		},
 		Host: HostConfig{
-			Enabled:  false,
-			ProcPath: "/proc",
-			SysPath:  "/sys",
-			Interval: 30 * time.Second,
+			Enabled:         false,
+			ProcPath:        "/proc",
+			SysPath:         "/sys",
+			FilesystemsPath: "/host/fs",
+			Interval:        30 * time.Second,
 		},
 		Dashboards: DashboardsConfig{
 			Dir:           "/etc/owl/dashboards",

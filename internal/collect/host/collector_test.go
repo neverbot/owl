@@ -145,3 +145,24 @@ func TestRunStopsOnContextCancel(t *testing.T) {
 		t.Errorf("batchCount = %d, want at least 2 ticks in 50ms with 10ms interval", app.batchCount())
 	}
 }
+
+func TestCollectOnceIncludesSysAndFilesystems(t *testing.T) {
+	app := &fakeAppender{}
+	c := NewFromFS(app, makeProc(), time.Millisecond, func() int64 { return 1000 })
+	c.sys = makeSys()
+	c.filesystems = newTestFilesystems(okStatfs, nil, nil)
+	c.CollectOnce()
+
+	seen := map[string]bool{}
+	for _, s := range app.all() {
+		seen[s.Metric] = true
+	}
+	for _, m := range []string{"node_cpu_seconds_total", "node_hwmon_temp_celsius", "node_thermal_zone_temp", "node_filesystem_avail_bytes"} {
+		if !seen[m] {
+			t.Errorf("metric %q missing", m)
+		}
+	}
+	if app.batchCount() != 1 {
+		t.Errorf("batchCount = %d, want 1", app.batchCount())
+	}
+}

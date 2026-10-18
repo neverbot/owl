@@ -11,13 +11,17 @@ import (
 	"github.com/neverbot/owl/internal/storage"
 )
 
-// Collector periodically reads a curated subset of Linux /proc files
-// and writes node_exporter-compatible samples to the provided Appender.
+// Collector periodically reads Linux procfs and sysfs and statfs's
+// filesystems, writing node_exporter-compatible samples to the
+// provided Appender.
 type Collector struct {
 	app      storage.Appender
 	proc     fs.FS
 	interval time.Duration
 	now      func() int64
+
+	sys         fs.FS        // nil: no sysfs parsers
+	filesystems *Filesystems // nil: no filesystem space
 
 	healthMu sync.RWMutex
 	health   Health
@@ -51,15 +55,23 @@ type Options struct {
 	// /proc. In a containerised deployment this is usually the path
 	// where the host's /proc was bind-mounted (e.g. "/host/proc").
 	ProcPath string
+	// SysPath is the on-disk path that backs the Collector's view of
+	// /sys (e.g. "/host/sys"). Empty disables hwmon / thermal parsing.
+	SysPath string
+	// FilesystemsPath is the directory holding one bind-mounted empty
+	// folder per extra disk to measure (e.g. "/host/fs"). The disk
+	// holding owl's own / is always measured.
+	FilesystemsPath string
 	// Interval between snapshots. Defaults to 5 s when zero.
 	Interval time.Duration
 	// NowFunc is exposed for tests; production calls time.Now.UnixMilli.
 	NowFunc func() int64
 }
 
-// New constructs a Collector that reads from procPath. The directory
-// is opened lazily on each tick (so a brief unavailability does not
-// kill the worker).
+// New constructs a Collector that reads procfs at ProcPath, sysfs at
+// SysPath and measures filesystems (owl's / plus FilesystemsPath
+// entries). The directories are opened lazily on each tick (so a brief
+// unavailability does not kill the worker).
 func New(app storage.Appender, opt Options) *Collector {
 	if opt.Interval <= 0 {
 		opt.Interval = 5 * time.Second
@@ -68,12 +80,23 @@ func New(app storage.Appender, opt Options) *Collector {
 	if nowFn == nil {
 		nowFn = nowMs
 	}
+	proc := os.DirFS(opt.ProcPath)
+	var sys fs.FS
+	if opt.SysPath != "" {
+		sys = os.DirFS(opt.SysPath)
+	}
 	return &Collector{
 		app:      app,
-		proc:     os.DirFS(opt.ProcPath),
+		proc:     proc,
+		sys:      sys,
 		interval: opt.Interval,
 		now:      nowFn,
 		health:   Health{Interval: opt.Interval},
+		filesystems: NewFilesystems(FilesystemsOptions{
+			HostProc: proc,
+			SelfProc: os.DirFS("/proc"),
+			Dir:      opt.FilesystemsPath,
+		}),
 	}
 }
 
@@ -145,13 +168,12 @@ func (c *Collector) CollectOnce() {
 	now := c.now()
 	var batch []storage.Sample
 
-	for name, fn := range parsers() {
-		samples, err := fn(c.proc, now)
-		if err != nil {
-			slog.Error("host parser failed", "source", name, "err", err)
-			continue
-		}
-		batch = append(batch, samples...)
+	batch = runParsers(c.proc, parsers(), now, batch)
+	if c.sys != nil {
+		batch = runParsers(c.sys, sysParsers(), now, batch)
+	}
+	if c.filesystems != nil {
+		batch = append(batch, c.filesystems.Collect(now)...)
 	}
 	if len(batch) == 0 {
 		c.recordHealth(0, time.Since(start), nil)
@@ -175,4 +197,26 @@ func parsers() map[string]func(fs.FS, int64) ([]storage.Sample, error) {
 		"net/dev":   ParseNetDev,
 		"diskstats": ParseDiskstats,
 	}
+}
+
+// sysParsers returns the parsers that read sysfs rather than procfs.
+func sysParsers() map[string]func(fs.FS, int64) ([]storage.Sample, error) {
+	return map[string]func(fs.FS, int64) ([]storage.Sample, error){
+		"hwmon":   ParseHwmon,
+		"thermal": ParseThermal,
+	}
+}
+
+// runParsers runs every parser in set against fsys and appends their
+// samples to batch. A failing parser is logged and skipped.
+func runParsers(fsys fs.FS, set map[string]func(fs.FS, int64) ([]storage.Sample, error), now int64, batch []storage.Sample) []storage.Sample {
+	for name, fn := range set {
+		samples, err := fn(fsys, now)
+		if err != nil {
+			slog.Error("host parser failed", "source", name, "err", err)
+			continue
+		}
+		batch = append(batch, samples...)
+	}
+	return batch
 }

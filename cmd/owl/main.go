@@ -148,11 +148,17 @@ func run(cfg config.Config, configPath string) error {
 	var hostCol *host.Collector
 	if cfg.Host.Enabled {
 		hostCol = host.New(store, host.Options{
-			ProcPath: cfg.Host.ProcPath,
-			Interval: cfg.Host.Interval,
+			ProcPath:        cfg.Host.ProcPath,
+			SysPath:         cfg.Host.SysPath,
+			FilesystemsPath: cfg.Host.FilesystemsPath,
+			Interval:        cfg.Host.Interval,
 		})
 		spawn(func() { hostCol.Run(ctx) })
-		slog.Info("host collector started", "proc_path", cfg.Host.ProcPath, "interval", cfg.Host.Interval)
+		slog.Info("host collector started",
+			"proc_path", cfg.Host.ProcPath,
+			"sys_path", cfg.Host.SysPath,
+			"filesystems_path", cfg.Host.FilesystemsPath,
+			"interval", cfg.Host.Interval)
 	}
 
 	// Query engine (constructed early so both the alerter and the
