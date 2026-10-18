@@ -435,7 +435,7 @@ Payload fields:
   "threshold": 1073741824,
   "value":     536870912,
   "status":    "firing",
-  "labels":    {"mountpoint": "/data", "fstype": "ext4"},
+  "labels":    {"job": "host", "device": "/dev/sdb1", "mountpoint": "/data", "fstype": "ext4"},
   "fired_at":  "2026-05-15T20:31:04Z"
 }
 ```
@@ -505,6 +505,7 @@ What still requires a restart:
 - `listen` — the HTTP server is constructed once.
 - `storage.path` and `storage.retention` settings — storage is opened
   once.
+- `host.*` — the host collector is built once at startup.
 
 Reload validates the new YAML before applying any change. If the file
 is invalid, the in-memory config stays exactly as it was and the
@@ -547,9 +548,8 @@ docker run --rm owl:dev --version
 
 Early but useful. Wired today: configuration loader, SQLite storage
 with dual time+size retention, runtime self-metrics, a Linux host
-collector (`/proc`, `/sys` and disk
-space, opt-in), the HTTP scraper, the Docker
-integration (per-container metrics + label-based scrape-target
+collector (`/proc`, `/sys` and disk space, opt-in), the HTTP
+scraper, the Docker integration (per-container metrics + label-based scrape-target
 discovery, opt-in), the PromQL subset documented above, the dashboard
 loader (with Grafana-style `{{label}}` legend templating), the web
 server that renders them, threshold alerting to a webhook, `SIGHUP` /
@@ -559,9 +559,9 @@ graceful shutdown that waits for every collector and worker to drain,
 and structured logging (`log/slog`) at a level chosen by
 `log_level` in the YAML or `OWL_LOG_LEVEL` in the env.
 
-Only the listener address and the storage path / retention take their
-value from the YAML at startup — changing them needs a process
-restart. Everything else (targets, dashboards, alert rules, the alert
+Only the listener address, the storage path / retention and the
+`host.*` block take their value from the YAML at startup — changing
+them needs a process restart. Everything else (targets, dashboards, alert rules, the alert
 webhook URL) updates live on reload.
 
 ### Docker socket

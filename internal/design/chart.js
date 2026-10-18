@@ -1676,6 +1676,7 @@
       unit === 's' ||
       unit === 'ms' ||
       unit === 'percent' ||
+      unit === 'celsius' ||
       unit === 'cores' ||
       unit === 'load'
     ) {

@@ -36,8 +36,8 @@ services:
       - /sys:/host/sys:ro
       # Disk space: the disk Docker stores containers on is measured
       # with no extra mount. For each additional disk, bind-mount an
-      # EMPTY, dedicated folder of it under /host/fs — owl reads the
-      # disk's size and free space, never the files on it.
+      # EMPTY, dedicated folder of it under /host/fs, so owl can read
+      # the disk's size and free space but no files.
       # - /srv/disk1/.owl:/host/fs/disk1:ro
       # Docker socket, for container metrics, label discovery and the
       # docker_logs events driver. owl only reads from it (container

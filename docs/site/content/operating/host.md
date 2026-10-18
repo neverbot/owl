@@ -75,7 +75,9 @@ an overlay whose free space is that disk's free space, and owl
 resolves which host filesystem it is from `/host/proc/1/mountinfo`.
 When owl runs as a plain binary, `/` is the real root filesystem. If
 the host filesystem cannot be resolved, the sample falls back to
-`mountpoint="/"` (or the container path) with `device="unknown"`.
+`mountpoint="/"` (or the container path), with `device` and `fstype`
+taken from the container's own mount table; they are `unknown` only
+if that lookup fails too.
 
 For each additional disk, bind-mount an **empty, dedicated folder** of
 it under `filesystems_path` (default `/host/fs`):

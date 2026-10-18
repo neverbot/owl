@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/neverbot/owl/internal/storage"
@@ -164,5 +165,27 @@ func TestCollectOnceIncludesSysAndFilesystems(t *testing.T) {
 	}
 	if app.batchCount() != 1 {
 		t.Errorf("batchCount = %d, want 1", app.batchCount())
+	}
+}
+
+func TestCollectOnceFailingSysParserKeepsProcSamples(t *testing.T) {
+	app := &fakeAppender{}
+	c := NewFromFS(app, makeProc(), time.Millisecond, func() int64 { return 1000 })
+	c.sys = fstest.MapFS{"class/hwmon": {Data: []byte("not a dir")}}
+	c.CollectOnce()
+
+	seen := map[string]bool{}
+	for _, s := range app.all() {
+		seen[s.Metric] = true
+	}
+	if !seen["node_cpu_seconds_total"] {
+		t.Error("proc samples lost when a sys parser fails")
+	}
+}
+
+func TestNewWithEmptySysPathHasNoSys(t *testing.T) {
+	c := New(&fakeAppender{}, Options{ProcPath: t.TempDir()})
+	if c.sys != nil {
+		t.Error("sys should be nil when SysPath is empty")
 	}
 }
