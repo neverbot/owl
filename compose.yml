@@ -34,6 +34,11 @@ services:
       # state, not the OS's. See the readme for the full caveat.
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
+      # Disk space: the disk Docker stores containers on is measured
+      # with no extra mount. For each additional disk, bind-mount an
+      # EMPTY, dedicated folder of it under /host/fs — owl reads the
+      # disk's size and free space, never the files on it.
+      # - /srv/disk1/.owl:/host/fs/disk1:ro
       # Docker socket, for container metrics, label discovery and the
       # docker_logs events driver. owl only reads from it (container
       # list, stats, logs), but like any tool with socket access it is

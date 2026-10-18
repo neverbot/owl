@@ -4,8 +4,8 @@ section: Operating
 nav_order: 1
 ---
 
-The host collector reads Linux kernel counters from `/proc` (and a
-few from `/sys`) and turns them into Prometheus-style metrics with
+The host collector reads Linux kernel counters from `/proc` and hardware
+sensors from `/sys` and turns them into Prometheus-style metrics with
 familiar `node_*` names — CPU per mode, load average, memory,
 network, disk. It is off by default and enabled per `host.enabled`
 in the config.
@@ -15,6 +15,7 @@ host:
   enabled: true
   proc_path: "/host/proc"
   sys_path: "/host/sys"
+  filesystems_path: "/host/fs"
   interval: 5s
 ```
 
@@ -51,10 +52,84 @@ real numbers only when reading from a Linux production host.
   counterparts used by the Host dashboard.
 - **Network** — `node_network_receive_bytes_total` /
   `_transmit_bytes_total` per device.
-- **Disk / filesystem** — `node_filesystem_avail_bytes`,
-  `node_filesystem_size_bytes` per mountpoint; per-device IO
-  counters.
+- **Disk IO** — `node_disk_*_bytes_total` and `_completed_total` per
+  device.
+- **Disk space** — `node_filesystem_{size,free,avail}_bytes`,
+  `node_filesystem_files{,_free}` and `node_filesystem_readonly` per
+  filesystem, labelled with the host's real `device`, `fstype` and
+  `mountpoint` (see below).
+- **Temperatures** — `node_hwmon_temp_celsius` (plus
+  `node_hwmon_temp_max_celsius` and `node_hwmon_temp_crit_celsius`),
+  `node_hwmon_fan_rpm` and `node_thermal_zone_temp`.
 
 The collector is intentionally lean: no per-process scrape, no
-`/proc/pressure` parsing, no GPU. owl does not ship `gopsutil` and
-hand-rolls the few `/proc` files it needs to keep the binary small.
+`/proc/pressure` parsing, no GPU, no SMART. owl does not ship
+`gopsutil` and hand-rolls the few files it needs to keep the binary
+small.
+
+## Disk space
+
+The disk Docker stores containers on, normally the host's system
+disk, is measured with no extra configuration: a container's `/` is
+an overlay whose free space is that disk's free space, and owl
+resolves which host filesystem it is from `/host/proc/1/mountinfo`.
+When owl runs as a plain binary, `/` is the real root filesystem. If
+the host filesystem cannot be resolved, the sample falls back to
+`mountpoint="/"` (or the container path) with `device="unknown"`.
+
+For each additional disk, bind-mount an **empty, dedicated folder** of
+it under `filesystems_path` (default `/host/fs`):
+
+```yaml
+volumes:
+  - /srv/disk1/.owl:/host/fs/disk1:ro
+  - /srv/disk2/.owl:/host/fs/disk2:ro
+```
+
+`statfs` on any folder returns the whole filesystem's figures, so owl
+reports the disk's size and free space without seeing a single file
+on it. Do not mount a folder with content: owl would be able to read
+it. The folder name becomes a `name` label; `mountpoint` is the
+host's real one (`/srv/disk1`). Entries whose name starts with `.`
+are skipped. Two folders on the same filesystem (same device
+major:minor) are reported once, and the overlay root is never labelled
+with its own merged mount. As a plain binary, put symlinks to the
+mountpoints in `filesystems_path` instead.
+
+`node_filesystem_readonly` comes from the host's mount options, so a
+`:ro` bind mount of an otherwise writable disk does not report as
+read-only. Only when the host mount cannot be resolved does owl fall
+back to the statfs read-only flag.
+
+Every probe (`stat` and `statfs`) runs concurrently with a 5 s
+timeout. A path that hangs, such as a dead network mount, is skipped
+until its call returns; owl logs a warning once when a path starts
+timing out and an info line when it recovers.
+
+Caveats: for alerts use `avail` (what non-root users can write), not
+`free`, because ext4 reserves about 5 % for root. btrfs reports
+approximate figures, and ZFS datasets share their pool's free space,
+so summing them overcounts. On Docker Desktop the "host" is its Linux
+VM.
+
+## Temperatures
+
+Read from `/sys/class/hwmon` and `/sys/class/thermal`; this needs only
+the existing `/sys` mount. Sensors are read from `hwmonN/` and, for
+legacy drivers that expose them there, from `hwmonN/device/`. Chip
+naming matches node_exporter. Virtual machines and most VPSs expose no
+sensors, in which case the Host dashboard's Temperatures panel shows
+"No data".
+
+Labels: `chip` and `sensor` as node_exporter, plus `chip_name` (the
+driver, e.g. `k10temp`, `coretemp`) and `label` (e.g. `Tctl`,
+`Package id 0`; it falls back to the sensor name when the chip gives
+no label). Joins on `node_hwmon_sensor_label` or
+`node_hwmon_chip_names` are not supported: those series do not exist,
+use `chip_name` and `label` directly.
+
+SATA disk temperatures: load the kernel's `drivetemp` module on the
+host (`modprobe drivetemp`, Linux 5.6 or later) and the disks appear
+as hwmon chips. Check that periodic reads do not keep your disks from
+spinning down before relying on it. On some older AMD CPUs `k10temp`
+refuses to load (erratum 319) or needs `force=1`.

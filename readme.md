@@ -24,9 +24,10 @@ Prometheus + Grafana is too heavy and a SaaS funnel is the wrong shape.
   Owl scrapes itself by default so these land in storage and the
   bundled **Owl Health** dashboard renders them out of the box;
   external Prometheus servers can scrape the same endpoint.
-- Optional Linux host collector reading `/proc` (CPU per mode, load
-  average, memory, network, disk). Off by default, enabled per
-  `host.enabled` in the config.
+- Optional Linux host collector reading `/proc` and `/sys` (CPU per
+  mode, load average, memory, network, disk IO and free space,
+  temperatures). Off by default, enabled per `host.enabled` in the
+  config.
 - Optional Docker integration via the daemon socket: per-container
   CPU / memory / network / disk metrics (cAdvisor-compatible
   `container_*` names, plus `container_memory_anon_bytes` that
@@ -546,7 +547,8 @@ docker run --rm owl:dev --version
 
 Early but useful. Wired today: configuration loader, SQLite storage
 with dual time+size retention, runtime self-metrics, a Linux host
-collector (`/proc` parsing, opt-in), the HTTP scraper, the Docker
+collector (`/proc`, `/sys` and disk
+space, opt-in), the HTTP scraper, the Docker
 integration (per-container metrics + label-based scrape-target
 discovery, opt-in), the PromQL subset documented above, the dashboard
 loader (with Grafana-style `{{label}}` legend templating), the web
