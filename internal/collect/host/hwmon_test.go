@@ -1,0 +1,107 @@
+package host
+
+import (
+	"io/fs"
+	"testing"
+	"testing/fstest"
+)
+
+// link builds a MapFS symlink entry pointing at target.
+func link(target string) *fstest.MapFile {
+	return &fstest.MapFile{Data: []byte(target), Mode: fs.ModeSymlink}
+}
+
+// file builds a MapFS regular file with the given content.
+func file(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s)} }
+
+// makeSys returns a fake /sys tree with a k10temp chip, a virtual acpitz
+// chip, a thermal zone and a cooling device.
+func makeSys() fstest.MapFS {
+	const k10 = "devices/pci0000:00/0000:00:18.3/hwmon/hwmon0"
+	const virt = "devices/virtual/hwmon/hwmon1"
+	return fstest.MapFS{
+		"class/hwmon/hwmon0":                           link("../../" + k10),
+		k10 + "/device":                                link("../../../0000:00:18.3"),
+		"devices/pci0000:00/0000:00:18.3/vendor":       file("0x1022\n"),
+		k10 + "/name":                                  file("k10temp\n"),
+		k10 + "/temp1_input":                           file("45500\n"),
+		k10 + "/temp1_label":                           file("Tctl\n"),
+		k10 + "/temp1_max":                             file("70000\n"),
+		k10 + "/temp1_crit":                            file("100000\n"),
+		k10 + "/fan1_input":                            file("1200\n"),
+		"class/hwmon/hwmon1":                           link("../../" + virt),
+		virt + "/name":                                 file("acpitz\n"),
+		virt + "/temp1_input":                          file("27800\n"),
+		virt + "/temp2_input":                          file("garbage\n"),
+		"class/thermal/thermal_zone0":                  link("../../devices/virtual/thermal/thermal_zone0"),
+		"devices/virtual/thermal/thermal_zone0/type":   file("cpu-thermal\n"),
+		"devices/virtual/thermal/thermal_zone0/temp":   file("51234\n"),
+		"class/thermal/cooling_device0":                link("../../devices/virtual/thermal/cooling_device0"),
+		"devices/virtual/thermal/cooling_device0/type": file("Processor\n"),
+	}
+}
+
+func TestParseHwmonTemperatures(t *testing.T) {
+	got, err := ParseHwmon(makeSys(), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := func(metric, chip, sensor string) (float64, map[string]string, bool) {
+		for _, s := range got {
+			if s.Metric == metric && s.Labels["chip"] == chip && s.Labels["sensor"] == sensor {
+				return s.Value, s.Labels, true
+			}
+		}
+		return 0, nil, false
+	}
+	v, lbl, ok := find("node_hwmon_temp_celsius", "pci0000:00_0000:00:18_3", "temp1")
+	if !ok || v != 45.5 || lbl["chip_name"] != "k10temp" || lbl["label"] != "Tctl" {
+		t.Errorf("k10temp temp1 = %v %v %v", v, lbl, ok)
+	}
+	if v, _, ok := find("node_hwmon_temp_max_celsius", "pci0000:00_0000:00:18_3", "temp1"); !ok || v != 70 {
+		t.Errorf("max = %v %v", v, ok)
+	}
+	if v, _, ok := find("node_hwmon_temp_crit_celsius", "pci0000:00_0000:00:18_3", "temp1"); !ok || v != 100 {
+		t.Errorf("crit = %v %v", v, ok)
+	}
+	if v, _, ok := find("node_hwmon_fan_rpm", "pci0000:00_0000:00:18_3", "fan1"); !ok || v != 1200 {
+		t.Errorf("fan = %v %v", v, ok)
+	}
+	// No device link: chip falls back to the name file.
+	// No tempN_label: label falls back to the sensor name so legends
+	// of unlabelled sensors on the same chip stay distinct.
+	if v, lbl, ok := find("node_hwmon_temp_celsius", "acpitz", "temp1"); !ok || v != 27.8 || lbl["label"] != "temp1" {
+		t.Errorf("acpitz = %v %v %v", v, lbl, ok)
+	}
+	if _, _, ok := find("node_hwmon_temp_celsius", "acpitz", "temp2"); ok {
+		t.Error("unparseable sensor must be skipped")
+	}
+}
+
+func TestParseHwmonMissingDirIsSilent(t *testing.T) {
+	got, err := ParseHwmon(fstest.MapFS{}, 1000)
+	if err != nil || len(got) != 0 {
+		t.Errorf("got %v, %v; want nothing, nil", got, err)
+	}
+}
+
+func TestParseThermal(t *testing.T) {
+	got, err := ParseThermal(makeSys(), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("samples = %d, want 1 (cooling devices ignored)", len(got))
+	}
+	s := got[0]
+	if s.Metric != "node_thermal_zone_temp" || s.Value != 51.234 || s.Labels["zone"] != "0" || s.Labels["type"] != "cpu-thermal" {
+		t.Errorf("sample = %+v", s)
+	}
+}
+
+func TestParseThermalMissingDirIsSilent(t *testing.T) {
+	got, err := ParseThermal(fstest.MapFS{}, 1000)
+	if err != nil || len(got) != 0 {
+		t.Errorf("got %v, %v", got, err)
+	}
+}
