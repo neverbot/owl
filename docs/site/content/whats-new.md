@@ -10,6 +10,19 @@ rolling `:latest` tag is updated on every push to master. Anything
 that changes default behaviour, adds a config knob, or removes a
 feature shows up here.
 
+## 2026-10-19
+
+- **Disk space and temperatures on the Host dashboard.** The host
+  collector now emits node_exporter-compatible `node_filesystem_*`
+  metrics (size, free, available, inodes, read-only) and the
+  **Host** dashboard gains "Disk space free" and "Disk available"
+  panels. The disk Docker stores containers on is measured with no
+  extra mount; add other disks by bind-mounting an empty folder of
+  each under `/host/fs` (new `host.filesystems_path` setting).
+  On machines with hardware sensors (bare metal, Raspberry Pi; not
+  cloud VMs), `node_hwmon_*` and `node_thermal_zone_temp` feed a new
+  "Temperatures" panel. See [Host collector](/operating/host/).
+
 ## 2026-06-20
 
 - **Events.** Owl gains a second data type alongside numeric

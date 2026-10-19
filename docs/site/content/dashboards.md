@@ -154,7 +154,7 @@ render and surface the same way as on chart panels.
 `fieldConfig.defaults.unit` is rendered in the panel's top-right
 corner and used for tooltip formatting. The chart layer recognises
 the common Grafana units: `bytes`, `s`, `ms`, `percent`, `ops`,
-`reqps`, `short`. Anything else is shown verbatim. Counters expressed
+`reqps`, `short`, `celsius`. Anything else is shown verbatim. Counters expressed
 through `rate()` typically read best with `ops` (operations per
 second); histogram quantiles read best with `s` or `ms`.
 
