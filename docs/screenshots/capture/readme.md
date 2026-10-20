@@ -25,6 +25,9 @@ For each entry in `shots.json`, `capture.mjs`:
 3. scrolls to `position`: `"top"`, `{"panelBottom": "<panel title>"}`
    (bottom edge of that panel at the bottom of the window) or `"full"`
    (the whole page, as tall as it is);
+   optionally `hover` (`{"panel": "<title>", "x": 0.2, "y": 0.5}`,
+   fractions of the chart) puts the mouse over a chart so its tooltip
+   shows;
 4. wraps the capture in `frame.html` (browser window, address bar shows
    `urlLabel + path`) and writes `docs/screenshots/<file>` at 1240 px
    wide, on a transparent background so the same file fits the docs
@@ -48,7 +51,7 @@ does not expose anything you would rather keep private.
 | `dashboard-health.png` | `/d/health` | top | light | `readme.md`, `getting-started.md`, `dashboards.md` |
 | `dashboard-host.png` | `/d/host` | top | light | `readme.md`, `dashboards.md` |
 | `dashboard-host-disk.png` | `/d/host` | bottom of "Disk space free" | light | `operating/host.md` |
-| `dashboard-containers.png` | `/d/containers` | top | light | `readme.md`, `dashboards.md` |
+| `dashboard-containers.png` | `/d/containers` | top, tooltip on "Memory usage" | light | `readme.md`, `dashboards.md` |
 
 Adding one: add an entry to `shots.json` (keep `usedIn` accurate),
 reference it as `/screenshots/<file>` from docs pages or

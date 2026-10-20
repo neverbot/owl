@@ -36,6 +36,7 @@
       "theme": "light",
       "range": "15m",
       "position": "top",
+      "hover": { "panel": "Memory usage", "x": 0.2, "y": 0.5 },
       "usedIn": ["readme.md", "docs/site/content/dashboards.md"]
     }
   ]

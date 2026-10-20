@@ -188,6 +188,26 @@ function scrollExpr(position) {
   throw new Error(`unknown position ${JSON.stringify(position)}`);
 }
 
+// hover fires a mousemove over a panel's chart so its tooltip shows:
+// {"panel": "<title>", "x": 0..1, "y": 0..1} as fractions of the chart.
+async function hover(page, spec) {
+  const title = JSON.stringify(spec.panel.toLowerCase());
+  await page.eval(`(() => {
+    const p = [...document.querySelectorAll('.panel')]
+      .find((el) => el.innerText.toLowerCase().includes(${title}));
+    if (!p) throw new Error('panel not found: ' + ${title});
+    const c = p.querySelector('.panel__chart');
+    const r = c.getBoundingClientRect();
+    c.dispatchEvent(new MouseEvent('mousemove', {
+      clientX: r.left + r.width * ${spec.x ?? 0.5},
+      clientY: r.top + r.height * ${spec.y ?? 0.5},
+      bubbles: true,
+    }));
+    return true;
+  })()`);
+  await sleep(200);
+}
+
 async function captureShot(cdp, shot) {
   const { width, height } = config.viewport;
   const page = await openPage(cdp);
@@ -212,6 +232,7 @@ async function captureShot(cdp, shot) {
       await page.eval(scrollExpr(shot.position));
       await sleep(300);
     }
+    if (shot.hover) await hover(page, shot.hover);
     const raw = await page.png();
 
     // Wrap the capture in the browser frame.
