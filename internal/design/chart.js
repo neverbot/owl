@@ -1415,6 +1415,9 @@
   // Plot-region padding inside the sparkline SVG. Axis labels live in
   // the gutters; the series + scrubber stay inside the plot rectangle.
   const SPARK_PAD_LEFT = 30;
+  // Approximate glyph width of the 9.5px monospace axis font, used to
+  // widen the left gutter when the Y labels are longer than it fits.
+  const SPARK_CHAR_W = 5.8;
   const SPARK_PAD_RIGHT = 6;
   const SPARK_PAD_TOP = 6;
   const SPARK_PAD_BOTTOM = 14;
@@ -1450,11 +1453,6 @@
     const yspan = ymax - ymin;
     svg.dataset.yLo = String(ymin);
     svg.dataset.yHi = String(ymax);
-    const plotW = Math.max(1, width - SPARK_PAD_LEFT - SPARK_PAD_RIGHT);
-    const plotH = Math.max(1, height - SPARK_PAD_TOP - SPARK_PAD_BOTTOM);
-
-    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
-    svg.setAttribute('preserveAspectRatio', 'none');
 
     const unit = panel.dataset.unit || '';
     const decimalsAttr = panel.dataset.decimals;
@@ -1466,21 +1464,19 @@
     // adds precision until they differ.
     let yLabels = [formatStatValue(ymax, unit, decimals), formatStatValue(ymin, unit, decimals)];
     if (yLabels[0] === yLabels[1]) yLabels = formatTicks([ymax, ymin], unit);
-    appendAxisText(
-      svg,
-      SPARK_PAD_LEFT - 4,
-      SPARK_PAD_TOP + 4,
-      'axis-tick axis-tick--y',
-      yLabels[0],
-    );
-    appendAxisText(
-      svg,
-      SPARK_PAD_LEFT - 4,
-      SPARK_PAD_TOP + plotH,
-      'axis-tick axis-tick--y',
-      yLabels[1],
-    );
-    appendAxisText(svg, SPARK_PAD_LEFT, height - 3, 'axis-tick axis-tick--x', fmtRelative(xspan));
+    // The left gutter grows with the longest Y label so it is never cut.
+    const longest = Math.max(yLabels[0].length, yLabels[1].length);
+    const padL = Math.max(SPARK_PAD_LEFT, Math.ceil(longest * SPARK_CHAR_W) + 8);
+    svg.dataset.padL = String(padL);
+    const plotW = Math.max(1, width - padL - SPARK_PAD_RIGHT);
+    const plotH = Math.max(1, height - SPARK_PAD_TOP - SPARK_PAD_BOTTOM);
+
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+    svg.setAttribute('preserveAspectRatio', 'none');
+
+    appendAxisText(svg, padL - 4, SPARK_PAD_TOP + 4, 'axis-tick axis-tick--y', yLabels[0]);
+    appendAxisText(svg, padL - 4, SPARK_PAD_TOP + plotH, 'axis-tick axis-tick--y', yLabels[1]);
+    appendAxisText(svg, padL, height - 3, 'axis-tick axis-tick--x', fmtRelative(xspan));
     appendAxisText(
       svg,
       width - SPARK_PAD_RIGHT,
@@ -1491,7 +1487,7 @@
 
     let path = 'M';
     for (let j = 0; j < xs.length; j++) {
-      const px = SPARK_PAD_LEFT + ((xs[j] - xmin) / xspan) * plotW;
+      const px = padL + ((xs[j] - xmin) / xspan) * plotW;
       const yc = Math.min(Math.max(ys[j], ymin), ymax);
       const py = SPARK_PAD_TOP + plotH - ((yc - ymin) / yspan) * plotH;
       path += (j === 0 ? '' : ' L') + px.toFixed(1) + ',' + py.toFixed(1);
@@ -1541,7 +1537,7 @@
       // ratio between viewBox and rect widths is constant.
       const vb = svg.getAttribute('viewBox');
       const vbW = vb ? Number(vb.split(/\s+/)[2]) || rect.width : rect.width;
-      const padL = (SPARK_PAD_LEFT / vbW) * rect.width;
+      const padL = ((Number(svg.dataset.padL) || SPARK_PAD_LEFT) / vbW) * rect.width;
       const padR = (SPARK_PAD_RIGHT / vbW) * rect.width;
       let frac = (e.clientX - rect.left - padL) / Math.max(1, rect.width - padL - padR);
       if (frac < 0) frac = 0;
@@ -1589,7 +1585,8 @@
     if (parts.length < 4) return;
     const width = parts[2];
     const height = parts[3];
-    const plotW = Math.max(1, width - SPARK_PAD_LEFT - SPARK_PAD_RIGHT);
+    const padL = Number(svg.dataset.padL) || SPARK_PAD_LEFT;
+    const plotW = Math.max(1, width - padL - SPARK_PAD_RIGHT);
     const plotH = Math.max(1, height - SPARK_PAD_TOP - SPARK_PAD_BOTTOM);
     const xmin = usable[0][0];
     const xmax = usable[usable.length - 1][0];
@@ -1599,7 +1596,7 @@
     const ymax = Number(svg.dataset.yHi);
     const yspan = ymax - ymin || 1;
     const [ts, v] = usable[idx];
-    const x = SPARK_PAD_LEFT + ((ts - xmin) / span) * plotW;
+    const x = padL + ((ts - xmin) / span) * plotW;
     const y = SPARK_PAD_TOP + plotH - ((Math.min(Math.max(v, ymin), ymax) - ymin) / yspan) * plotH;
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
     line.setAttribute('class', 'crosshair');
