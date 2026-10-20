@@ -133,22 +133,33 @@
   // The span is widened around its midpoint to at least Y_MIN_SPAN of
   // max(|minY|, |maxY|) (an all-zero series gets 0..1), padded by pad
   // (a fraction of the span) on both sides, and floored at 0 when the
-  // data is non-negative.
-  function yDomain(minY, maxY, pad) {
+  // data is non-negative. bounds.min / bounds.max (Grafana's
+  // fieldConfig.defaults.min / max), when finite, are hard limits that
+  // replace the computed edge; a pair that leaves the range empty is
+  // ignored.
+  function yDomain(minY, maxY, pad, bounds) {
+    var lo = 0,
+      hi = 1;
     var floor = Math.max(Math.abs(minY), Math.abs(maxY)) * Y_MIN_SPAN;
-    if (floor === 0) return [0, 1];
-    var lo = minY,
-      hi = maxY;
-    if (hi - lo < floor) {
-      const mid = (lo + hi) / 2;
-      lo = mid - floor / 2;
-      hi = mid + floor / 2;
+    if (floor > 0) {
+      const mid = (minY + maxY) / 2;
+      const span = Math.max(maxY - minY, floor);
+      lo = mid - span * (0.5 + pad);
+      hi = mid + span * (0.5 + pad);
+      if (minY >= 0 && lo < 0) lo = 0;
     }
-    var ypad = (hi - lo) * pad;
-    lo -= ypad;
-    hi += ypad;
-    if (minY >= 0 && lo < 0) lo = 0;
-    return [lo, hi];
+    var blo = bounds && Number.isFinite(bounds.min) ? bounds.min : lo;
+    var bhi = bounds && Number.isFinite(bounds.max) ? bounds.max : hi;
+    return bhi > blo ? [blo, bhi] : [lo, hi];
+  }
+
+  // panelBounds reads a panel's data-min / data-max attributes into the
+  // bounds object yDomain expects; absent attributes become NaN.
+  function panelBounds(panel) {
+    return {
+      min: panel.dataset.min ? Number(panel.dataset.min) : NaN,
+      max: panel.dataset.max ? Number(panel.dataset.max) : NaN,
+    };
   }
 
   // "5m 12s ago" / "12s ago" / "now"
@@ -607,7 +618,7 @@
     );
   }
 
-  function renderChart(svg, seriesList, unit, domain) {
+  function renderChart(svg, seriesList, unit, domain, bounds) {
     clearChildren(svg);
     var w = svg.clientWidth || 600;
     var h = svg.clientHeight || 140;
@@ -620,7 +631,7 @@
     var innerW = w - PAD.left - PAD.right;
     var innerH = h - PAD.top - PAD.bottom;
 
-    // Extents. Y is always derived from the data; X uses the query
+    // Extents. Y is derived from the data (unless bounded); X uses the query
     // window when supplied so the axis labels read "-1h … now"
     // regardless of where the actual sample timestamps landed (gauge
     // panels without rate() return raw scrape ticks that drift a few
@@ -656,7 +667,7 @@
 
     // 5 % vertical breathing room so lines don't kiss the gridlines;
     // see yDomain for the minimum-span and zero-floor rules.
-    var yr = yDomain(minY, maxY, 0.05);
+    var yr = yDomain(minY, maxY, 0.05, bounds);
     var yLo = yr[0],
       yHi = yr[1];
     if (maxX === minX) {
@@ -666,8 +677,11 @@
     function sx(x) {
       return PAD.left + ((x - minX) / (maxX - minX)) * innerW;
     }
+    // Values outside a hard min/max are pinned to the plot edge so the
+    // line never spills over the axes.
     function sy(y) {
-      return PAD.top + innerH - ((y - yLo) / (yHi - yLo)) * innerH;
+      const yc = Math.min(Math.max(y, yLo), yHi);
+      return PAD.top + innerH - ((yc - yLo) / (yHi - yLo)) * innerH;
     }
 
     // Y gridlines and labels.
@@ -1215,7 +1229,7 @@
         const svg = panel.querySelector('.panel__chart');
         const dom = staticSrc ? null : { from: from, to: to };
         if (svg) {
-          renderChart(svg, merged, unit, dom);
+          renderChart(svg, merged, unit, dom, panelBounds(panel));
           if (!staticSrc) {
             drawAnnotations(panel, svg, from, to);
           } else if (panel.dataset.annotationsStatic) {
@@ -1429,7 +1443,7 @@
     const xmin = xs[0];
     const xmax = xs[xs.length - 1];
     if (xmax === xmin) return;
-    const yr = yDomain(Math.min.apply(null, ys), Math.max.apply(null, ys), 0);
+    const yr = yDomain(Math.min.apply(null, ys), Math.max.apply(null, ys), 0, panelBounds(panel));
     const ymin = yr[0];
     const ymax = yr[1];
     const xspan = xmax - xmin;
@@ -1478,7 +1492,8 @@
     let path = 'M';
     for (let j = 0; j < xs.length; j++) {
       const px = SPARK_PAD_LEFT + ((xs[j] - xmin) / xspan) * plotW;
-      const py = SPARK_PAD_TOP + plotH - ((ys[j] - ymin) / yspan) * plotH;
+      const yc = Math.min(Math.max(ys[j], ymin), ymax);
+      const py = SPARK_PAD_TOP + plotH - ((yc - ymin) / yspan) * plotH;
       path += (j === 0 ? '' : ' L') + px.toFixed(1) + ',' + py.toFixed(1);
     }
     const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -1585,7 +1600,7 @@
     const yspan = ymax - ymin || 1;
     const [ts, v] = usable[idx];
     const x = SPARK_PAD_LEFT + ((ts - xmin) / span) * plotW;
-    const y = SPARK_PAD_TOP + plotH - ((v - ymin) / yspan) * plotH;
+    const y = SPARK_PAD_TOP + plotH - ((Math.min(Math.max(v, ymin), ymax) - ymin) / yspan) * plotH;
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
     line.setAttribute('class', 'crosshair');
     line.setAttribute('x1', x.toFixed(1));

@@ -328,3 +328,44 @@ func TestParseDashboardEventsAndAnnotations(t *testing.T) {
 		t.Fatalf("annotations=%#v", d.Panels[1].Annotations)
 	}
 }
+
+func TestParse_FieldConfigMinMax(t *testing.T) {
+	zero, one, half := 0.0, 1.0, 0.5
+	cases := []struct {
+		name     string
+		defaults string
+		wantMin  *float64
+		wantMax  *float64
+	}{
+		{"both", `{"min": 0, "max": 1}`, &zero, &one},
+		{"min only", `{"min": 0}`, &zero, nil},
+		{"max only", `{"max": 0.5}`, nil, &half},
+		{"unset", `{}`, nil, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			data := []byte(`{"panels": [{"id": 1, "type": "timeseries", "title": "p",
+				"fieldConfig": {"defaults": ` + c.defaults + `}}]}`)
+			d, err := ParseDashboard("x", data)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			p := d.Panels[0]
+			if !sameBound(p.Min, c.wantMin) {
+				t.Errorf("Min = %v, want %v", p.Min, c.wantMin)
+			}
+			if !sameBound(p.Max, c.wantMax) {
+				t.Errorf("Max = %v, want %v", p.Max, c.wantMax)
+			}
+		})
+	}
+}
+
+// sameBound reports whether two optional bounds are both unset or
+// both set to the same value.
+func sameBound(a, b *float64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}

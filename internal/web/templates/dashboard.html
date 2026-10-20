@@ -83,6 +83,8 @@
         data-queries='{{.Queries}}'
         data-refresh="{{$.RefreshMS}}"
         data-unit="{{.Unit}}"
+        {{if .Min}}data-min="{{.Min}}"{{end}}
+        {{if .Max}}data-max="{{.Max}}"{{end}}
         data-status="{{.Status}}"
         data-reason="{{.Reason}}"
         {{if .IsStat}}data-calc="{{.Calc}}" data-decimals="{{.Decimals}}" data-graph-mode="{{.GraphMode}}"{{end}}

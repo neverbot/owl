@@ -35,6 +35,8 @@ type panelTemplateData struct {
 	IsStat           bool   // true for stat or gauge panels — template emits .panel__stat
 	Calc             string // reduction operator; empty when IsStat is false
 	Decimals         string // decimal places as decimal string, or "" when unset
+	Min              string // hard lower Y bound as a decimal string, or "" when unset
+	Max              string // hard upper Y bound as a decimal string, or "" when unset
 	GraphMode        string // "area" turns on the sparkline; empty/none disables it
 	IsEvents         bool   // true for events panels — template emits .panel__events table
 	EventTargetsJSON string // JSON-encoded [{source,kind},...] for events panels
@@ -77,6 +79,15 @@ func (s *Server) dashboardView(w http.ResponseWriter, r *http.Request) {
 		// Header already written; just log.
 		_ = err
 	}
+}
+
+// formatBound renders an optional axis bound for a data attribute,
+// returning "" when the bound is unset.
+func formatBound(v *float64) string {
+	if v == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*v, 'g', -1, 64)
 }
 
 // buildDashboardData converts a *dashboards.Dashboard into template data.
@@ -125,6 +136,8 @@ func buildDashboardData(d *dashboards.Dashboard) dashboardTemplateData {
 			IsStat:           p.Type == "stat" || p.Type == "gauge",
 			Calc:             p.Calc,
 			Decimals:         decimals,
+			Min:              formatBound(p.Min),
+			Max:              formatBound(p.Max),
 			GraphMode:        p.GraphMode,
 			IsEvents:         p.Type == "events",
 			EventTargetsJSON: evTargetsJSON,

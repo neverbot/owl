@@ -53,7 +53,8 @@ seeds the top-bar picker.
   `refresh`.
 - **Per panel:** `id`, `title`, `type` (one of `timeseries`, `stat`,
   `gauge`), `gridPos.{x, y, w, h}` on a 24-column grid,
-  `fieldConfig.defaults.unit`, `targets[].expr`,
+  `fieldConfig.defaults.unit`, `fieldConfig.defaults.min`,
+  `fieldConfig.defaults.max`, `targets[].expr`,
   `targets[].legendFormat`.
 
 Anything else in the JSON is ignored without warning so existing
@@ -157,6 +158,22 @@ the common Grafana units: `bytes`, `s`, `ms`, `percent`, `ops`,
 `reqps`, `short`, `celsius`. Anything else is shown verbatim. Counters expressed
 through `rate()` typically read best with `ops` (operations per
 second); histogram quantiles read best with `s` or `ms`.
+
+## Axis bounds
+
+By default the Y axis fits the data, with a floor at zero for
+non-negative series and a minimum span of 1 % of the values'
+magnitude, so a series that barely moves draws as a near-flat line
+instead of magnifying noise. `fieldConfig.defaults.min` and
+`fieldConfig.defaults.max` pin either end of the axis (same units as
+the raw values, so `percent` panels use 0–1). Either may be set alone;
+the other end still fits the data. Values beyond a bound are drawn
+at the plot edge. The bundled **Host** dashboard pins disk space free
+to `0`–`1` and disk available to a `0` floor.
+
+```json
+"fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 1 } }
+```
 
 ## Legend templating
 

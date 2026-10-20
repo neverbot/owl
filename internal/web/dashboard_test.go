@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/neverbot/owl/internal/dashboards"
@@ -285,5 +287,46 @@ func TestBuildDashboardData_EmptyAnnotationsEmitEmptyString(t *testing.T) {
 	}
 	if got := data.Panels[0].EventTargetsJSON; got != "" {
 		t.Fatalf("EventTargetsJSON=%q, want empty string", got)
+	}
+}
+
+func TestDashboardViewMinMaxAttributes(t *testing.T) {
+	dir := t.TempDir()
+	dash := []byte(`{"title":"Bounds","panels":[
+		{"id":1,"type":"timeseries","title":"Bounded","gridPos":{"x":0,"y":0,"w":12,"h":8},
+		 "fieldConfig":{"defaults":{"unit":"percent","min":0,"max":1}},
+		 "targets":[{"expr":"metric_a"}]},
+		{"id":2,"type":"timeseries","title":"MinOnly","gridPos":{"x":12,"y":0,"w":12,"h":8},
+		 "fieldConfig":{"defaults":{"min":-2.5}},
+		 "targets":[{"expr":"metric_b"}]},
+		{"id":3,"type":"timeseries","title":"Free","gridPos":{"x":0,"y":8,"w":12,"h":8},
+		 "targets":[{"expr":"metric_c"}]}
+	]}`)
+	if err := os.WriteFile(dir+"/bounds.json", dash, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loader := dashboards.NewLoader(dir, fakeCaps{})
+	if err := loader.Reload(); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+	s := NewServer(Options{Loader: loader})
+
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/d/bounds", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	body := rec.Body.String()
+
+	for _, want := range []string{`data-min="0"`, `data-max="1"`, `data-min="-2.5"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing %s", want)
+		}
+	}
+	if n := strings.Count(body, "data-min="); n != 2 {
+		t.Errorf("data-min appears %d times, want 2 (unbounded panel must omit it)", n)
+	}
+	if n := strings.Count(body, "data-max="); n != 1 {
+		t.Errorf("data-max appears %d times, want 1", n)
 	}
 }

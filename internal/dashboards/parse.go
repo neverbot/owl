@@ -45,8 +45,10 @@ type grafanaFieldCfg struct {
 }
 
 type grafanaDefaults struct {
-	Unit     string `json:"unit"`
-	Decimals *int   `json:"decimals"`
+	Unit     string   `json:"unit"`
+	Decimals *int     `json:"decimals"`
+	Min      *float64 `json:"min"`
+	Max      *float64 `json:"max"`
 }
 
 type grafanaOptions struct {
@@ -107,6 +109,8 @@ func ParseDashboard(id string, data []byte) (*Dashboard, error) {
 			},
 			Unit:      normaliseUnit(gp.FieldConfig.Defaults.Unit),
 			Decimals:  gp.FieldConfig.Defaults.Decimals,
+			Min:       gp.FieldConfig.Defaults.Min,
+			Max:       gp.FieldConfig.Defaults.Max,
 			Calc:      resolveCalc(gp.Options.ReduceOptions.Calcs),
 			GraphMode: gp.Options.GraphMode,
 		}

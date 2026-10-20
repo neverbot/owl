@@ -49,6 +49,8 @@ type Panel struct {
 	Targets      []Target
 	Unit         string        // fieldConfig.defaults.unit
 	Decimals     *int          // fieldConfig.defaults.decimals; nil when unset
+	Min          *float64      // fieldConfig.defaults.min; hard lower Y bound, nil when unset
+	Max          *float64      // fieldConfig.defaults.max; hard upper Y bound, nil when unset
 	Calc         string        // options.reduceOptions.calcs[0]; "lastNotNull" when unset
 	GraphMode    string        // options.graphMode; "" when unset (no sparkline)
 	Support      PanelSupport  // result of consulting Capabilities
