@@ -3,7 +3,8 @@
   "files": {
     "includes": [
       "internal/design/**/*.js",
-      "cmd/owl-docs/static/**/*.js"
+      "cmd/owl-docs/static/**/*.js",
+      "docs/screenshots/capture/**/*.mjs"
     ],
     "ignoreUnknown": true
   },

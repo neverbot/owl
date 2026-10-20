@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Browser-window frame wrapped around every docs screenshot.
+     capture.mjs sets the image source and the address-bar text. -->
+<style>
+  html, body { margin: 0; background: #fff; overflow: hidden; }
+  .win {
+    position: absolute; left: 50px; top: 30px; width: 1100px;
+    border-radius: 12px; overflow: hidden; background: #f6f5f2;
+    box-shadow: 0 22px 50px rgba(0, 0, 0, .28), 0 0 0 1px rgba(0, 0, 0, .12);
+  }
+  .bar {
+    height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 16px;
+    background: #ecebe8; border-bottom: 1px solid #d9d7d2;
+    font: 13px -apple-system, system-ui, sans-serif; color: #555;
+  }
+  .dot { width: 12px; height: 12px; border-radius: 50%; }
+  .nav { margin-left: 22px; color: #999; letter-spacing: 10px; }
+  .url {
+    flex: 0 0 360px; margin: 0 auto; height: 28px; border-radius: 7px;
+    background: #fff; border: 1px solid #dcdad5;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .spacer { width: 120px; }
+  img { display: block; width: 1100px; }
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="bar">
+    <span class="dot" style="background:#ff5f57"></span>
+    <span class="dot" style="background:#febc2e"></span>
+    <span class="dot" style="background:#28c840"></span>
+    <span class="nav">‹ ›</span>
+    <div class="url" id="url"></div>
+    <span class="spacer"></span>
+  </div>
+  <img id="shot" alt="">
+</div>
+</body>
+</html>
