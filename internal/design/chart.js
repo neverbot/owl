@@ -111,23 +111,44 @@
   }
 
   // Format a list of tick values, increasing precision until all labels
-  // are distinct. Caps at 3 decimals; collisions beyond that are
-  // accepted (very tight ranges become meaningless anyway).
+  // are distinct. yDomain keeps the span wide enough that this settles
+  // within a few decimals; if it still cannot, repeated labels are
+  // blanked so the axis never prints the same number twice.
   function formatTicks(values, unit) {
-    for (let p = 0; p <= 3; p++) {
-      const labels = values.map((v) => fmtTickAt(v, unit, p));
-      const seen = {};
-      let dup = false;
-      for (let i = 0; i < labels.length; i++) {
-        if (seen[labels[i]]) {
-          dup = true;
-          break;
-        }
-        seen[labels[i]] = true;
-      }
-      if (!dup) return labels;
+    let labels = [];
+    for (let p = 0; p <= 6; p++) {
+      labels = values.map((v) => fmtTickAt(v, unit, p));
+      if (new Set(labels).size === labels.length) return labels;
     }
-    return values.map((v) => fmtTickAt(v, unit, 3));
+    return labels.map((l, i) => (labels.indexOf(l) === i ? l : ''));
+  }
+
+  // Minimum Y span as a fraction of the data's magnitude. A series whose
+  // own range is narrower than this (a disk that barely moves, a gauge
+  // that only jitters) is shown as the near-flat line it is instead of
+  // autoscaling noise to full height.
+  const Y_MIN_SPAN = 0.01;
+
+  // yDomain returns the [lo, hi] Y range for data spanning minY..maxY.
+  // The span is widened around its midpoint to at least Y_MIN_SPAN of
+  // max(|minY|, |maxY|) (an all-zero series gets 0..1), padded by pad
+  // (a fraction of the span) on both sides, and floored at 0 when the
+  // data is non-negative.
+  function yDomain(minY, maxY, pad) {
+    var floor = Math.max(Math.abs(minY), Math.abs(maxY)) * Y_MIN_SPAN;
+    if (floor === 0) return [0, 1];
+    var lo = minY,
+      hi = maxY;
+    if (hi - lo < floor) {
+      const mid = (lo + hi) / 2;
+      lo = mid - floor / 2;
+      hi = mid + floor / 2;
+    }
+    var ypad = (hi - lo) * pad;
+    lo -= ypad;
+    hi += ypad;
+    if (minY >= 0 && lo < 0) lo = 0;
+    return [lo, hi];
   }
 
   // "5m 12s ago" / "12s ago" / "now"
@@ -633,16 +654,11 @@
       maxX = domain.to;
     }
 
-    // 5 % vertical breathing room so lines don't kiss the gridlines.
-    // Clamp the lower bound to 0 when the data is non-negative, so axes
-    // like memory or counts never invent negative tick values.
-    if (maxY === minY) {
-      maxY = minY + 1;
-    }
-    var ypad = (maxY - minY) * 0.05;
-    var yLo = minY - ypad,
-      yHi = maxY + ypad;
-    if (minY >= 0 && yLo < 0) yLo = 0;
+    // 5 % vertical breathing room so lines don't kiss the gridlines;
+    // see yDomain for the minimum-span and zero-floor rules.
+    var yr = yDomain(minY, maxY, 0.05);
+    var yLo = yr[0],
+      yHi = yr[1];
     if (maxX === minX) {
       maxX = minX + 1;
     }
@@ -1412,11 +1428,14 @@
     if (xs.length < 2) return;
     const xmin = xs[0];
     const xmax = xs[xs.length - 1];
-    const ymin = Math.min.apply(null, ys);
-    const ymax = Math.max.apply(null, ys);
     if (xmax === xmin) return;
+    const yr = yDomain(Math.min.apply(null, ys), Math.max.apply(null, ys), 0);
+    const ymin = yr[0];
+    const ymax = yr[1];
     const xspan = xmax - xmin;
-    const yspan = ymax - ymin || 1;
+    const yspan = ymax - ymin;
+    svg.dataset.yLo = String(ymin);
+    svg.dataset.yHi = String(ymax);
     const plotW = Math.max(1, width - SPARK_PAD_LEFT - SPARK_PAD_RIGHT);
     const plotH = Math.max(1, height - SPARK_PAD_TOP - SPARK_PAD_BOTTOM);
 
@@ -1428,19 +1447,24 @@
     const decimals =
       decimalsAttr === '' || decimalsAttr === undefined ? null : parseInt(decimalsAttr, 10);
 
+    // Stat formatting first (honours data-decimals); if it rounds both
+    // ends to the same string, fall back to the axis formatter, which
+    // adds precision until they differ.
+    let yLabels = [formatStatValue(ymax, unit, decimals), formatStatValue(ymin, unit, decimals)];
+    if (yLabels[0] === yLabels[1]) yLabels = formatTicks([ymax, ymin], unit);
     appendAxisText(
       svg,
       SPARK_PAD_LEFT - 4,
       SPARK_PAD_TOP + 4,
       'axis-tick axis-tick--y',
-      formatStatValue(ymax, unit, decimals),
+      yLabels[0],
     );
     appendAxisText(
       svg,
       SPARK_PAD_LEFT - 4,
       SPARK_PAD_TOP + plotH,
       'axis-tick axis-tick--y',
-      formatStatValue(ymin, unit, decimals),
+      yLabels[1],
     );
     appendAxisText(svg, SPARK_PAD_LEFT, height - 3, 'axis-tick axis-tick--x', fmtRelative(xspan));
     appendAxisText(
@@ -1555,9 +1579,9 @@
     const xmin = usable[0][0];
     const xmax = usable[usable.length - 1][0];
     const span = xmax - xmin || 1;
-    const ys = usable.map((p) => p[1]);
-    const ymin = Math.min.apply(null, ys);
-    const ymax = Math.max.apply(null, ys);
+    // Y range as drawSparkline resolved it, so the dot sits on the line.
+    const ymin = Number(svg.dataset.yLo);
+    const ymax = Number(svg.dataset.yHi);
     const yspan = ymax - ymin || 1;
     const [ts, v] = usable[idx];
     const x = SPARK_PAD_LEFT + ((ts - xmin) / span) * plotW;
