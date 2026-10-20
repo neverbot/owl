@@ -23,7 +23,9 @@ const config = JSON.parse(readFileSync(join(here, 'shots.json'), 'utf8'));
 const base = (process.env.OWL_URL || 'http://localhost:9090').replace(/\/$/, '');
 
 // Frame geometry, matching frame.html: window offset, title bar, margins.
-const FRAME = { width: 1200, top: 30, bar: 47, bottom: 79 };
+// The margins are wider than the window shadow (18px offset + 40px blur)
+// so it fades out before the image edge.
+const FRAME = { width: 1240, top: 40, bar: 47, bottom: 90 };
 const DPR = 2;
 
 function chromePath() {
