@@ -215,6 +215,11 @@ async function captureShot(cdp, shot) {
     // Wrap the capture in the browser frame.
     const frameHeight = FRAME.top + FRAME.bar + cssHeight + FRAME.bottom;
     await page.size(FRAME.width, frameHeight, 1);
+    // Transparent canvas: the shadow blends into whatever page (docs
+    // site or GitHub, light or dark) shows the image.
+    await page.send('Emulation.setDefaultBackgroundColorOverride', {
+      color: { r: 0, g: 0, b: 0, a: 0 },
+    });
     await page.goto(pathToFileURL(join(here, 'frame.html')).href);
     await page.eval(`(async () => {
       document.getElementById('url').textContent = ${JSON.stringify(config.urlLabel + shot.path)};

@@ -27,7 +27,8 @@ For each entry in `shots.json`, `capture.mjs`:
    (the whole page, as tall as it is);
 4. wraps the capture in `frame.html` (browser window, address bar shows
    `urlLabel + path`) and writes `docs/screenshots/<file>` at 1200 px
-   wide.
+   wide, on a transparent background so the same file fits the docs
+   site and GitHub in both light and dark mode.
 
 The address bar always reads `localhost:9090`, owl's default port, no
 matter which owl the data came from.
