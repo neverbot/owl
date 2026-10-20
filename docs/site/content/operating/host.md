@@ -69,6 +69,8 @@ small.
 
 ## Disk space
 
+![Disk space panels on the Host dashboard](/screenshots/dashboard-host-disk.png)
+
 The disk Docker stores containers on, normally the host's system
 disk, is measured with no extra configuration: a container's `/` is
 an overlay whose free space is that disk's free space, and owl
