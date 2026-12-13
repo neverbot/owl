@@ -109,8 +109,9 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           # Single rolling tag: master pushes become :latest. Git tags
           # mark milestones in source control but do not produce
-          # separate images. Untagged versions accrue at one per
-          # push — see the "Delete untagged versions" step below.
+          # separate images. Each master push leaves the previous
+          # :latest untagged; the prune step below keeps only that
+          # one for a rollback.
           tags: |
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
           labels: |
@@ -120,7 +121,25 @@ jobs:
             org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}
 
+      # The image :latest points at before this build: the prune step
+      # keeps it as the rollback target once the new build takes the
+      # tag. Empty when there is no :latest yet or the lookup failed,
+      # which skips the prune.
+      - name: Remember the previous latest
+        id: previous
+        if: github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          PACKAGE: ${{ github.event.repository.name }}
+        run: |
+          digest="$(gh api "/users/${OWNER}/packages/container/${PACKAGE}/versions?per_page=100" \
+            --jq '[.[] | select(.metadata.container.tags | index("latest"))][0].name // ""' || true)"
+          echo "Previous latest: ${digest:-none}"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -134,10 +153,56 @@ jobs:
           cache-to: type=gha,mode=max
           provenance: false
 
-      # NB: previous master builds become untagged versions in GHCR.
-      # That is intentional — operators tracking :latest who hit a
-      # regression can still pin to any past digest for rollback,
-      # even if no human-friendly tag points at it anymore.
+      # Deletes untagged image versions: every master push leaves the
+      # previous :latest behind. The image is multi-platform, so every
+      # tagged version is an index whose per-platform manifests show up
+      # in GHCR as untagged versions. Kept: every tagged version, the
+      # previous latest, the image just pushed, and the child manifests
+      # of all of them. If any kept index cannot be inspected the step
+      # fails before deleting anything.
+      - name: Prune untagged images
+        if: github.ref == 'refs/heads/master' && steps.previous.outputs.digest != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          PACKAGE: ${{ github.event.repository.name }}
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          PREVIOUS: ${{ steps.previous.outputs.digest }}
+          CURRENT: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          base="/users/${OWNER}/packages/container/${PACKAGE}/versions"
+          versions="$(mktemp)"
+          gh api --paginate "${base}?per_page=100" \
+            --jq '.[] | "\(.id) \(.name) \(.metadata.container.tags | length)"' > "$versions"
+
+          roots="$(mktemp)"
+          awk '$3 > 0 { print $2 }' "$versions" > "$roots"
+          echo "$PREVIOUS" >> "$roots"
+          if [ -n "$CURRENT" ]; then echo "$CURRENT" >> "$roots"; fi
+
+          keep="$(mktemp)"
+          sort -u "$roots" | while read -r digest; do
+            echo "$digest"
+            docker buildx imagetools inspect --raw "${IMAGE}@${digest}" \
+              | jq -r '.manifests // [] | .[].digest'
+          done | sort -u > "$keep"
+
+          failed=0
+          while read -r id digest tags; do
+            [ "$tags" -eq 0 ] || continue
+            if grep -qxF "$digest" "$keep"; then
+              echo "keep ${digest}"
+              continue
+            fi
+            if gh api -X DELETE "${base}/${id}" > /dev/null; then
+              echo "deleted ${digest}"
+            else
+              echo "::error::could not delete ${digest}"
+              failed=1
+            fi
+          done < "$versions"
+          exit "$failed"
 
   publish-docs:
     name: Build and deploy docs site
