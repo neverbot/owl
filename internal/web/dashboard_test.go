@@ -330,3 +330,40 @@ func TestDashboardViewMinMaxAttributes(t *testing.T) {
 		t.Errorf("data-max appears %d times, want 1", n)
 	}
 }
+
+// TestBuildDashboardData_EventFiltersUseLowercaseKeys asserts the
+// events-panel targets and timeseries annotations are emitted with the
+// lowercase source/kind keys chart.js reads. Regression: marshaling
+// the untagged dashboards structs produced "Source"/"Kind", so the
+// client never sent a filter and every panel showed all events.
+func TestBuildDashboardData_EventFiltersUseLowercaseKeys(t *testing.T) {
+	d := &dashboards.Dashboard{
+		Title: "x",
+		Panels: []dashboards.Panel{
+			{
+				ID:           "1",
+				Type:         "events",
+				Title:        "ev",
+				GridPos:      dashboards.GridPos{W: 24, H: 8},
+				EventTargets: []dashboards.EventTarget{{Source: "watchtower", Kind: "image-updated"}},
+				Support:      dashboards.PanelSupport{Status: "supported"},
+			},
+			{
+				ID:          "2",
+				Type:        "timeseries",
+				Title:       "ts",
+				GridPos:     dashboards.GridPos{W: 12, H: 8},
+				Targets:     []dashboards.Target{{Expr: "up"}},
+				Annotations: []dashboards.Annotation{{Source: "watchtower", Kind: ""}},
+				Support:     dashboards.PanelSupport{Status: "supported"},
+			},
+		},
+	}
+	data := buildDashboardData(d)
+	if got, want := data.Panels[0].EventTargetsJSON, `[{"source":"watchtower","kind":"image-updated"}]`; got != want {
+		t.Errorf("EventTargetsJSON=%s, want %s", got, want)
+	}
+	if got, want := data.Panels[1].AnnotationsJSON, `[{"source":"watchtower","kind":""}]`; got != want {
+		t.Errorf("AnnotationsJSON=%s, want %s", got, want)
+	}
+}

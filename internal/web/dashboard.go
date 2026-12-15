@@ -111,21 +111,16 @@ func buildDashboardData(d *dashboards.Dashboard) dashboardTemplateData {
 		if p.Decimals != nil {
 			decimals = strconv.Itoa(*p.Decimals)
 		}
-		// json.Marshal of []EventTarget / []Annotation cannot fail in practice —
-		// both element structs are flat string pairs — so we drop the errors.
-		// Empty slices marshal to "null", which the client treats as an
-		// opt-in signal; emit "" instead so the template's {{if}} skips
-		// the attribute entirely for panels with no annotations.
-		evTargetsJSON := ""
-		if len(p.EventTargets) > 0 {
-			b, _ := json.Marshal(p.EventTargets)
-			evTargetsJSON = string(b)
+		evTargets := make([]eventFilter, 0, len(p.EventTargets))
+		for _, t := range p.EventTargets {
+			evTargets = append(evTargets, eventFilter{Source: t.Source, Kind: t.Kind})
 		}
-		annsJSON := ""
-		if len(p.Annotations) > 0 {
-			b, _ := json.Marshal(p.Annotations)
-			annsJSON = string(b)
+		anns := make([]eventFilter, 0, len(p.Annotations))
+		for _, a := range p.Annotations {
+			anns = append(anns, eventFilter{Source: a.Source, Kind: a.Kind})
 		}
+		evTargetsJSON := eventFiltersJSON(evTargets)
+		annsJSON := eventFiltersJSON(anns)
 		panels = append(panels, panelTemplateData{
 			ID:               p.ID,
 			Title:            p.Title,
@@ -154,4 +149,24 @@ func buildDashboardData(d *dashboards.Dashboard) dashboardTemplateData {
 		RefreshMS: refreshMS,
 		Panels:    panels,
 	}
+}
+
+// eventFilter is the client-side shape of an events-panel target or a
+// timeseries annotation: the lowercase keys chart.js reads.
+type eventFilter struct {
+	Source string `json:"source"`
+	Kind   string `json:"kind"`
+}
+
+// eventFiltersJSON encodes filters for a data-event-targets or
+// data-annotations attribute. An empty slice yields "" rather than
+// "null" or "[]", so the template's {{if}} skips the attribute for
+// panels without filters. json.Marshal cannot fail on a slice of flat
+// string pairs, so the error is dropped.
+func eventFiltersJSON(filters []eventFilter) string {
+	if len(filters) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(filters)
+	return string(b)
 }
